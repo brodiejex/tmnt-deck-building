@@ -1,0 +1,90 @@
+# TMNT Deck-Building — Spec overview
+
+**Status:** DRAFT 2 for review, 2026-12-02 (all open questions answered). Nothing gets built until you approve this spec.
+
+## Spec files
+| File | What's in it |
+|---|---|
+| 01-overview.md | This file: what we're building, what's in and out, and the build plan |
+| 02-rules.md | The rules exactly as the game will enforce them, including every decision from the interview |
+| 03-cards.md | Every card transcribed from your images: cost, VP, copies, text |
+| 04-screens-and-online.md | What each screen shows, how online rooms and Remote seats work |
+| 05-open-questions.md | The smaller questions and your answers |
+
+## What we're building
+An online version of your TMNT deck-building game (built on the DC Comics deck-builder rules) for Game Night at `brodiegames.netlify.app/tmnt-deck-building/`.
+
+- **3–6 players**, each on their own device in an **online room** (4-letter code, PeerJS, like the other games).
+- **Remote seats** so your son can play over Google Meet by calling out numbers.
+- **Your card images** are the cards (shrunk to web size). The game also stores each card's text and numbers so it can enforce rules.
+- **Hybrid rules engine:** the game handles the core automatically (Power, buying, drawing, shuffling, Line-Up, Boss order and attacks, Duration, Locations and tokens, scoring) and each card's effect where possible. When a card needs a choice ("destroy a card", "pick Dogpound or Fishface"), the player gets buttons.
+
+## Not in version 1
+- Same-device pass-the-device play
+- Computer players (bots)
+- Teaching mode
+- Rulebook variants (Two Characters per player, Team game, On Patrol)
+
+Any of these can be added later; the variants are planned for after version 1. The rules code will be written so bots and same-device play can plug in without a rewrite.
+
+## Interview decisions (2026-12-02)
+| Topic | Decision |
+|---|---|
+| Rules enforcement | Hybrid: automate the core plus simple effects, with prompts for choices |
+| Play modes | Online rooms + Remote seats (Meet) |
+| Players | 3–6 |
+| Card art | Your PNGs, shrunk for the web |
+| 6 players | Everyone starts with 6 Ninja Strike! (the digital game makes as many as needed) |
+| Boss order | Old Hob first, Super Shredder last, the 9 in between sorted by cost; Bosses with the same cost are shuffled each game |
+| Tokens | Leftover Power at the end of your turn can go onto your Locations as tokens; at 10 tokens a Location's Secondary Effect also works |
+| Henchmen | A supply pile (36 minus the ones in starting decks). When it's empty, nobody gains more |
+| Defense vs Boss attacks | Defense can avoid **every** Boss attack, including cost and "can't be defeated unless" rules, for that player's turn |
+| Unused Power (Jennika's Agile Strike) | Power put onto tokens counts as spent |
+| Channel 6 News Station | A one-time 2 extra Line-Up cards; empty spaces still refill only to 5 |
+| "Splinter" on Boss cards | Only the Splinter Ally card |
+| Taser Weapons | Stays in play once played; every 4th Machine you get from the Line-Up gives +4 Power right away |
+| Donatello/Fugitoid | 1 copy, newer image |
+| Tiebreaker | Most Bosses, then a shared win |
+| Remote seat | A separate tab for the Remote player, shared in Meet; the host clicks the numbers they call out |
+| Waiting for Defense | Only players holding a Defense card are asked, all at once, with a 20-second timer (no timer for Remote seats) |
+| Kitsune vs Alopex | Alopex discards 2 cards, and the Kitsune player picks one of them to play |
+| Pizza Party | Is a Team-Up on purpose |
+| Short game | The host picks 5, 7, 9 or 11 Bosses (Old Hob and Super Shredder always in) |
+| Card typos | You'll fix the images and re-export them before the art stage |
+| Characters | The host picks "everyone chooses" or "deal randomly" |
+| Secondary Effects | At 10 tokens they work as well as the Ongoing effect |
+| Two-type cards (Metalhead etc.) | Count as both types |
+| Leonardo | His doubled Ally does its whole card twice |
+| Alopex's dodge | Start-of-turn Boss attack only |
+| Shredder's Ally penalty | Simple rule: +1 cost per Ally that gave 2+ Power |
+| Spec location | `Code\tmnt-deck-building\spec\` |
+| Name | TMNT Deck-Building (folder and repo `tmnt-deck-building`) |
+
+## Build plan (staged, because we don't know yet whether it will work)
+Each stage ends with something you can try, and you decide whether to go on.
+
+1. **Rules core, text cards, one browser.** `rules.js` plus browser tests: setup, turns, buying, Line-Up, Boss stack, end of game and scoring, with Ninja Strike!, Henchmen, Pizza Party and plain "+Power" cards only. Proves the turn loop works. *Go / no-go point.*
+2. **All card effects.** Add every card in 03-cards.md, one group at a time (Machines, Allies, Mutanimals, Foes, Team-Ups, Locations, Signatures, Characters, Bosses). Each card gets at least one test. Played locally with a debug screen that controls every seat.
+3. **Real screens and card art.** Board layout, hand, prompts, and card zoom (hover on a computer, press and hold on a phone), with the images shrunk and added.
+4. **Online rooms.** Host runs the rules, the others send actions. Defense timer, reconnecting after a dropped connection.
+5. **Remote seats.** The separate numbered tab for Meet.
+6. **Game Night.** Netlify site, Game Night entry, test with the family.
+
+Biggest risks: (a) about 100 unusual card effects, each a possible bug, handled by testing every card in stage 2; (b) long online games where someone's connection drops, handled by rejoining in stage 4; (c) six players makes each turn long, so the screen must show clearly whose turn it is and what happened.
+
+## Code layout (same as your other games)
+Plain HTML/CSS/JS, no build step: `index.html`, `style.css`, `cards.js` (card data), `rules.js` (pure rules, no screens), `game.js` (screens), `online.js` (PeerJS rooms), `img/cards/` (shrunk images), `tests/tests.html`. No `bots.js` in version 1.
+
+## Stage 1 results (2026-12-02)
+Built: `cards.js` (all card data), `rules.js` (turn loop), `tests/tests.html` (39 checks, all passing), and a test table at `index.html` to play every seat from one screen. Cards give only their plain Power; no effects yet.
+
+Simulated games, with a simple player that plays everything and buys the most expensive card it can, 100 games each:
+
+| Players | Full game (11 Bosses) ended by | Rounds | Bosses beaten |
+|---|---|---|---|
+| 3 | Line-Up ran out 83%, Super Shredder 17% | 32 | 9.1 |
+| 4 | Line-Up ran out 93% | 26 | 8.4 |
+| 5 | Line-Up ran out 99% | 22 | 7.7 |
+| 6 | Line-Up ran out 100% | 19 | 6.9 |
+
+**What this means:** with more players, the 113-card main deck runs out before the Bosses are beaten, so most games end on the Line-Up rule and Super Shredder is rarely reached. This is with plain Power only. Card effects (drawing, destroying Henchmen) should make decks stronger and beat Bosses faster, while Boss attacks slow players down. We'll re-run this after stage 2. If it still holds, options are fewer Bosses at higher player counts (the short game) or a different end-of-game rule.
