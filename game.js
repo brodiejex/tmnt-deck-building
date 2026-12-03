@@ -1,8 +1,9 @@
-// TMNT Deck-Building — the game screens.
-// The screen only ever draws from TMNT.viewFor(state, seat) (what that player is
-// allowed to see) and changes the game by sending actions. In stage 4 those
-// actions will travel to the host over the internet; for now every seat is
-// played on this one screen (a test game).
+// TMNT Deck-Building — the game screens and online rooms.
+// The board only ever draws from a player's view (TMNT.viewFor: what that player
+// is allowed to see) and changes the game by sending actions.
+//   local: a test game, every seat on this screen.
+//   host:  this browser holds the game and runs the rules for everyone.
+//   guest: this browser shows the view the host sends and sends actions back.
 
 (function () {
   'use strict';
@@ -12,8 +13,17 @@
   const GAME_NIGHT = 'https://brodiegames.netlify.app/';
 
   const ui = {
-    screen: 'title',     // 'title' | 'setup' | 'game'
-    state: null,          // the full game (only the host has this in online play)
+    screen: 'title',     // 'title' | 'setup' | 'hostStart' | 'join' | 'joining' | 'lobby' | 'game'
+    mode: 'local',        // 'local' | 'host' | 'guest'
+    state: null,          // the full game (local and host only)
+    guestView: null,      // the view the host last sent (guest only)
+    mySeat: 0,            // this browser's seat in online play
+    lobby: [],
+    settings: { charMode: 'choose', bosses: 11 },
+    roomCode: '',
+    net: null,
+    lastJoin: null,
+    defTimer: null, defPending: null, defDeadline: 0,
     viewSeat: null,       // null = follow whoever has to act
     picked: [],           // cards/options chosen so far in a multi-pick question
     pickedFor: null,      // which question `picked` belongs to
@@ -34,18 +44,29 @@
     }
     return s.turn;
   }
-  const seat = () => (ui.viewSeat ?? actingSeat(ui.state));
+  function seat() {
+    if (ui.mode === 'local') return ui.viewSeat ?? actingSeat(ui.state);
+    return ui.mySeat;
+  }
+  function currentView() {
+    if (ui.mode === 'guest') return ui.guestView;
+    return TMNT.viewFor(ui.state, seat());
+  }
 
   function act(action) {
+    ui.picked = [];
+    ui.pickedFor = null;
+    ui.error = '';
+    if (ui.mode === 'guest') {
+      if (ui.net) ui.net.send({ t: 'action', action });
+      return;
+    }
     try {
       TMNT.applyAction(ui.state, seat(), action);
-      ui.error = '';
     } catch (e) {
       ui.error = e.message;
     }
-    ui.picked = [];
-    ui.pickedFor = null;
-    render();
+    if (ui.mode === 'host') hostTick(); else render();
   }
 
   // ---------- Card pictures ----------
@@ -72,9 +93,12 @@
         <img class="title-art" src="img/thumbs/turtle-power.jpg" alt="">
         <h1 class="logo">TMNT<br><span>Deck-Building</span></h1>
         <p class="tagline">Build your deck, team up, and take down Shredder.</p>
+        ${ui.error ? `<p class="error">${esc(ui.error)}</p>` : ''}
         <div class="stack">
-          <button class="primary big" data-act="toSetup">Test game</button>
-          <p class="small">Every seat on this screen. Online rooms come in the next stage.</p>
+          ${resumeHtml()}
+          <button class="primary big" data-act="toHost">Host a room</button>
+          <button class="primary big" data-act="toJoin">Join a room</button>
+          <button data-act="toSetup">Test game <span class="small">(every seat on this screen)</span></button>
         </div>
         <p class="small links">
           <a href="${GAME_NIGHT}">← Game Night</a> ·
@@ -82,6 +106,21 @@
           <a href="tests/tests.html">Rules checks</a>
         </p>
       </section>`;
+  }
+
+  // Ways back into a game that was interrupted.
+  function resumeHtml() {
+    const saved = store.get('tmnt.hostSave');
+    const j = session.get('tmnt.lastJoin');
+    let out = '';
+    if (saved && saved.state) {
+      out += `<div class="resume panel">
+        <div><b>Your hosted game</b> (room ${esc(saved.code)}, ${saved.lobby.length} players, round ${saved.state.turnNumber}) was saved.</div>
+        <div class="row-btns"><button class="primary" data-act="resumeHost">Reopen it</button><button class="link" data-act="discardSave">Throw it away</button></div>
+      </div>`;
+    }
+    if (j) out += `<button data-act="rejoin">Rejoin room ${esc(j.code)} as ${esc(j.name)}</button>`;
+    return out;
   }
 
   // ---------- Setup (test game) ----------
@@ -149,9 +188,8 @@
 
   // ---------- The board ----------
   function renderGame() {
-    const s = ui.state;
-    const me = seat();
-    const v = TMNT.viewFor(s, me);
+    const v = currentView();
+    const me = v.you;
     const you = v.players[me];
     const turnPl = v.players[v.turn];
     const myTurn = v.turn === me && !v.over;
@@ -189,12 +227,11 @@
     </div>`;
 
     // Players strip
-    const scores = v.players.map((_, i) => TMNT.scorePlayer(s, i));
     const strip = v.players.map((pl, i) => `
-      <button class="pchip ${i === v.turn ? 'turn' : ''} ${i === me ? 'me' : ''}" style="--pc:${charColor(pl.character)}" data-act="showPlayer" data-p="${i}">
+      <button class="pchip ${i === v.turn ? 'turn' : ''} ${i === me ? 'me' : ''}" data-me="${ui.mode === 'local' ? '(shown)' : '(you)'}" style="--pc:${charColor(pl.character)}" data-act="showPlayer" data-p="${i}">
         <span class="pname">${i === v.turn ? '▶ ' : ''}${esc(pl.name)}</span>
         <span class="pchar">${esc(CHARS[pl.character].name)}${v.abilitiesOff[i] ? ' <span class="off-tag">ability off</span>' : ''}</span>
-        <span class="pstats">🂠 ${pl.deckCount} · ✋ ${pl.handCount} · 🗑 ${pl.discard.length} · 🍕 ${scores[i].vp} VP</span>
+        <span class="pstats">🂠 ${pl.deckCount} · ✋ ${pl.handCount} · 🗑 ${pl.discard.length} · 🍕 ${pl.vp} VP</span>
         ${pl.inPlay.length + pl.duration.length ? `<span class="pinplay">${[...pl.inPlay, ...pl.duration].map((c) => `<span class="mini">${esc(CARDS[c.id].name)}${pl.tokens[c.uid] ? ` · ${pl.tokens[c.uid]}` : ''}</span>`).join('')}</span>` : ''}
       </button>`).join('');
 
@@ -228,7 +265,7 @@
           <button class="icon-btn" data-act="showDestroyed">Destroyed (${v.destroyed.length})</button>
           <button class="icon-btn" data-act="showLog">Log</button>
         </header>
-        ${renderSeatBar(v)}
+        ${ui.mode === 'local' ? renderSeatBar(v) : renderRoomBar(v)}
         ${turnBanner}
         <div class="latest">${esc(v.log[v.log.length - 1] || '')}</div>
         ${ui.error ? `<p class="error">${esc(ui.error)}</p>` : ''}
@@ -315,7 +352,7 @@
             <div>
               <div class="small" style="color:${charColor(who.character)}">${esc(who.name)}${pr.source ? ` · ${esc(pr.source)}` : ''}</div>
               <div class="prompt-text">${esc(pr.text)}</div>
-              <div class="small">${howMany}</div>
+              <div class="small">${howMany}${pr.defense && ui.defDeadline ? ` · <b class="countdown" data-deadline="${ui.defDeadline}">${Math.max(0, Math.ceil((ui.defDeadline - Date.now()) / 1000))}s</b> left` : ''}</div>
             </div>
           </div>
           ${optCards ? `<div class="cards prompt-cards">${optCards}</div>` : ''}
@@ -343,8 +380,8 @@
             <tr><th>Player</th><th>VP</th><th>Bosses</th><th>Cards</th><th>Bonus</th></tr>${rows}
           </table>
           <div class="stack">
-            <button class="primary big" data-act="playAgain">Play again</button>
-            <button class="link" data-act="toTitle">Title screen</button>
+            ${ui.mode === 'guest' ? '<p class="small">The host can start another game.</p>' : '<button class="primary big" data-act="playAgain">Play again</button>'}
+            <button class="link" data-act="toTitle">${ui.mode === 'local' ? 'Title screen' : 'Leave room'}</button>
           </div>
         </section>
       </div>`;
@@ -396,18 +433,444 @@
         <div class="stack"><button data-act="closeModal">Close</button></div>`;
     } else if (m.type === 'menu') {
       body = `<h2>Menu</h2><div class="stack">
+        ${ui.mode !== 'local' ? `<p class="small">Room ${esc(ui.roomCode)}${ui.mode === 'host' ? ' · you are the host: leaving stops the game for everyone (it is saved, so you can reopen it from the title screen)' : ''}</p>` : ''}
         <button data-act="toTitle">Leave this game</button>
         <a class="button-link" href="${GAME_NIGHT}">Game Night</a>
         <button data-act="closeModal">Back to the game</button></div>`;
+    }
+    if (m.type === 'lost') {
+      body = `<h2>📡 Lost connection</h2><p>${esc(m.message)}</p>
+        <div class="stack"><button class="primary big" data-act="rejoin">Rejoin</button><button class="link" data-act="toTitle">Title screen</button></div>`;
     }
     modalEl.innerHTML = `<div class="modal-box">${body}</div>`;
     modalEl.classList.remove('hidden');
   }
 
+  // ================= Online rooms =================
+  // The host's browser holds the whole game and runs the rules. Each guest gets
+  // only their own view and sends actions; the host checks and applies them.
+  const DEFENSE_SECONDS = 20;
+  const MAX_SEATS = 6;
+  const HEARTBEAT_MS = 3000;   // guests say "still here" this often
+  const SILENT_MS = 10000;     // quiet this long counts as disconnected
+  const store = {
+    get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full or blocked */ } },
+    del(k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } },
+  };
+  const session = {
+    get(k) { try { return JSON.parse(sessionStorage.getItem(k)); } catch (e) { return null; } },
+    set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ignore */ } },
+    del(k) { try { sessionStorage.removeItem(k); } catch (e) { /* ignore */ } },
+  };
+  function deviceId() {
+    let id = store.get('tmnt.device');
+    if (!id) { id = Math.random().toString(36).slice(2) + Date.now().toString(36); store.set('tmnt.device', id); }
+    return id;
+  }
+  const savedName = () => store.get('tmnt.name') || '';
+
+  // ---------- Host ----------
+  function renderHostStart() {
+    app.innerHTML = `
+      <section class="setup">
+        <h1 class="logo small-logo">Host a room</h1>
+        <p class="small">You'll get a 4-letter room code to share. Keep this page open while you play: your browser runs the game.</p>
+        <input id="name" class="wide" maxlength="14" placeholder="Your name" value="${esc(savedName())}">
+        ${ui.error ? `<p class="error">${esc(ui.error)}</p>` : ''}
+        <div class="stack">
+          <button class="primary big" data-act="createRoom">Create room</button>
+          <button class="link" data-act="toTitle">Back</button>
+        </div>
+      </section>`;
+  }
+
+  function startHosting(name, saved) {
+    ui.mode = 'host';
+    ui.error = '';
+    ui.roomCode = '';
+    ui.modal = null;
+    if (saved) {
+      ui.lobby = saved.lobby.map((s) => ({ ...s, conn: null }));
+      ui.settings = saved.settings;
+      ui.state = saved.state;
+      ui.mySeat = saved.mySeat;
+      ui.screen = 'game';
+    } else {
+      ui.lobby = [{ name, isHost: true, character: null }];
+      ui.settings = { charMode: 'choose', bosses: 11 };
+      ui.state = null;
+      ui.mySeat = 0;
+      ui.screen = 'lobby';
+    }
+    app.innerHTML = '<section class="setup"><h2>Opening a room…</h2></section>';
+    ui.net = Net.host({
+      onReady: (code) => {
+        ui.roomCode = code;
+        window.onbeforeunload = () => 'Leaving will stop the game for everyone.';
+        // Redraw when someone's connection status changes.
+        let lastStatus = '';
+        ui.watch = setInterval(() => {
+          const status = ui.lobby.map((x) => connected(x)).join();
+          if (status !== lastStatus) { lastStatus = status; hostTick(); }
+        }, 1000);
+        hostTick();
+      },
+      onData: hostReceive,
+      onDisconnect: (conn) => {
+        const seat = ui.lobby.find((s) => s.conn === conn);
+        if (seat) { seat.conn = null; hostTick(); }
+      },
+      onError: (message) => {
+        if (!ui.roomCode) { leaveOnline(); ui.error = message; ui.screen = 'hostStart'; render(); } else console.warn(message);
+      },
+    }, saved && saved.code);
+  }
+
+  function refuse(conn, message) {
+    conn.send({ t: 'refused', message });
+    setTimeout(() => conn.close(), 500);
+  }
+
+  function takeSeat(seat, conn, clientId) {
+    const old = seat.conn;
+    seat.conn = conn;
+    if (clientId) seat.clientId = clientId;
+    seat.lastSeen = Date.now();
+    if (old && old !== conn) { try { old.close(); } catch (e) { /* already gone */ } }
+  }
+
+  function hostReceive(conn, msg) {
+    if (!msg || typeof msg !== 'object') return;
+    const from = ui.lobby.find((x) => x.conn === conn);
+    if (from) from.lastSeen = Date.now();
+    if (msg.t === 'hb') return;
+    if (msg.t === 'join') {
+      const name = String(msg.name || '').trim().slice(0, 14) || 'Turtle';
+      const clientId = String(msg.clientId || '');
+      const same = ui.lobby.find((s) => s.name.toLowerCase() === name.toLowerCase());
+      const guestSeat = same && !same.isHost;
+      if (!ui.state) {
+        const sameDevice = guestSeat && clientId && same.clientId === clientId;
+        const droppedOut = guestSeat && !(same.conn && same.conn.open);
+        if (sameDevice || droppedOut) takeSeat(same, conn, clientId);
+        else if (same) return refuse(conn, 'Someone in this room already has that name. Try another.');
+        else if (ui.lobby.length >= MAX_SEATS) return refuse(conn, 'This room is full (6 players).');
+        else ui.lobby.push({ name, conn, clientId, character: null, lastSeen: Date.now() });
+      } else {
+        // Mid-game, only someone who was playing can come back, using the same name.
+        if (!guestSeat) return refuse(conn, 'This game has already started. Players who dropped out can rejoin with the same name.');
+        takeSeat(same, conn, clientId);
+      }
+      return hostTick();
+    }
+    const seatIdx = ui.lobby.findIndex((s) => s.conn === conn);
+    if (seatIdx < 0) return;
+    if (msg.t === 'pick' && !ui.state) {
+      setCharacter(seatIdx, msg.character);
+      return hostTick();
+    }
+    if (msg.t === 'action' && ui.state) {
+      try {
+        TMNT.applyAction(ui.state, seatIdx, msg.action);
+      } catch (e) {
+        conn.send({ t: 'error', message: e.message });
+      }
+      hostTick();
+    }
+  }
+
+  function setCharacter(i, c) {
+    if (c !== null && !CHARS[c]) return;
+    if (c && ui.lobby.some((s, j) => j !== i && s.character === c)) return; // taken
+    ui.lobby[i].character = c;
+  }
+
+  // A closed tab or a sleeping phone can leave a connection looking open, so a
+  // guest only counts as connected while their heartbeat keeps arriving.
+  const connected = (s) => !!s.isHost || !!(s.conn && s.conn.open && Date.now() - (s.lastSeen || 0) < SILENT_MS);
+  function publicLobby() {
+    return ui.lobby.map((s) => ({ name: s.name, isHost: !!s.isHost, connected: connected(s), character: s.character }));
+  }
+
+  function broadcast() {
+    const pub = publicLobby();
+    const left = ui.defDeadline ? Math.max(0, ui.defDeadline - Date.now()) : 0;
+    ui.lobby.forEach((s, i) => {
+      if (!s.conn || !s.conn.open) return;
+      s.conn.send({ t: 'sync', code: ui.roomCode, you: i, lobby: pub, settings: ui.settings, view: ui.state ? TMNT.viewFor(ui.state, i) : null, defenseLeft: left });
+    });
+  }
+
+  // Defense questions get 20 seconds; then anyone who hasn't answered doesn't defend.
+  function checkDefenseTimer() {
+    const s = ui.state;
+    const p = s && s.pending;
+    const open = p ? p.prompts.filter((pr) => pr.defense && !(pr.id in p.answers)) : [];
+    if (!open.length) {
+      clearTimeout(ui.defTimer);
+      ui.defTimer = null; ui.defPending = null; ui.defDeadline = 0;
+      return;
+    }
+    if (ui.defPending === p) return;
+    clearTimeout(ui.defTimer);
+    ui.defPending = p;
+    ui.defDeadline = Date.now() + DEFENSE_SECONDS * 1000;
+    ui.defTimer = setTimeout(() => {
+      const s2 = ui.state;
+      if (!s2 || s2.pending !== p) return;
+      for (const pr of p.prompts) {
+        if (s2.pending !== p) break;
+        if (pr.defense && !(pr.id in p.answers)) {
+          try { TMNT.choose(s2, pr.player, ['none']); } catch (e) { /* already answered */ }
+        }
+      }
+      ui.defPending = null;
+      hostTick();
+    }, DEFENSE_SECONDS * 1000 + 300);
+  }
+
+  // Keeps a copy of the game so the host can reopen the room if their browser closes.
+  // Saved only between moves (not while a card is waiting for an answer).
+  function saveHost() {
+    const s = ui.state;
+    if (!s) return;
+    if (s.over) { store.del('tmnt.hostSave'); return; }
+    if (s.pending) return;
+    store.set('tmnt.hostSave', {
+      code: ui.roomCode,
+      lobby: ui.lobby.map((x) => ({ name: x.name, isHost: !!x.isHost, character: x.character, clientId: x.clientId })),
+      settings: ui.settings, state: s, mySeat: ui.mySeat, savedAt: Date.now(),
+    });
+  }
+
+  function hostTick() {
+    if (ui.mode !== 'host') return;
+    if (ui.state) { checkDefenseTimer(); saveHost(); }
+    broadcast();
+    render();
+  }
+
+  function startOnlineGame() {
+    ui.lobby = ui.lobby.filter(connected);
+    const n = ui.lobby.length;
+    if (n < TMNT.MIN_PLAYERS || n > MAX_SEATS) { ui.error = `The game needs ${TMNT.MIN_PLAYERS}–${MAX_SEATS} players.`; return hostTick(); }
+    const all = Object.keys(CHARS);
+    const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    if (ui.settings.charMode === 'random') ui.lobby.forEach((s) => { s.character = null; });
+    const free = shuffle(all.filter((c) => !ui.lobby.some((s) => s.character === c)));
+    ui.lobby.forEach((s) => { if (!s.character) s.character = free.pop(); });
+    try {
+      ui.state = TMNT.createGame({ players: ui.lobby.map((s) => ({ name: s.name, character: s.character })), bossCount: ui.settings.bosses });
+    } catch (e) {
+      ui.error = e.message;
+      return hostTick();
+    }
+    ui.mySeat = ui.lobby.findIndex((s) => s.isHost);
+    ui.error = '';
+    ui.screen = 'game';
+    hostTick();
+    window.scrollTo(0, 0);
+  }
+
+  // A player who dropped out is holding up the game: answer their questions with
+  // the smallest choice (no Defense, skip "may") and end their turn.
+  function hostSkip(q) {
+    const s = ui.state;
+    for (let guard = 0; guard < 300 && !s.over; guard++) {
+      if (s.pending) {
+        const pr = s.pending.prompts.find((x) => x.player === q && !(x.id in s.pending.answers));
+        if (!pr) break;
+        TMNT.choose(s, q, pr.options.slice(0, pr.min).map((o) => o.value));
+        continue;
+      }
+      if (s.turn === q) { TMNT.endTurn(s, q, {}); continue; }
+      break;
+    }
+    hostTick();
+  }
+
+  // ---------- Guest ----------
+  function renderJoin(prefillCode) {
+    const code = prefillCode || new URLSearchParams(location.search).get('join') || '';
+    app.innerHTML = `
+      <section class="setup">
+        <h1 class="logo small-logo">Join a room</h1>
+        <input id="name" class="wide" maxlength="14" placeholder="Your name" value="${esc(savedName())}">
+        <input id="code" class="wide code-input" maxlength="4" placeholder="Room code" value="${esc(code.toUpperCase())}" autocapitalize="characters" autocomplete="off">
+        ${ui.error ? `<p class="error">${esc(ui.error)}</p>` : ''}
+        <div class="stack">
+          <button class="primary big" data-act="joinRoom">Join</button>
+          <button class="link" data-act="toTitle">Back</button>
+        </div>
+      </section>`;
+  }
+
+  function connectToRoom(name, code) {
+    leaveOnline();
+    ui.mode = 'guest';
+    ui.lastJoin = { name, code };
+    session.set('tmnt.lastJoin', ui.lastJoin);
+    ui.roomCode = code;
+    ui.guestView = null;
+    ui.screen = 'joining';
+    ui.modal = null;
+    app.innerHTML = `<section class="setup"><h2>Joining room ${esc(code)}…</h2></section>`;
+    const conn = Net.join(code, {
+      onOpen: () => {
+        conn.send({ t: 'join', name, clientId: deviceId() });
+        clearInterval(ui.heartbeat);
+        ui.heartbeat = setInterval(() => conn.send({ t: 'hb' }), HEARTBEAT_MS);
+      },
+      onData: guestReceive,
+      onClose: () => { if (ui.net === conn) showLost(); },
+      onError: (message) => {
+        if (ui.net !== conn) return;
+        if (ui.screen === 'joining') { ui.net = null; ui.mode = 'local'; ui.error = message; ui.screen = 'join'; render(); } else showLost(message);
+      },
+    });
+    ui.net = conn;
+  }
+
+  function guestReceive(msg) {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.t === 'sync') {
+      const prev = ui.guestView;
+      ui.roomCode = msg.code;
+      ui.mySeat = msg.you;
+      ui.lobby = msg.lobby;
+      ui.settings = msg.settings;
+      ui.guestView = msg.view;
+      ui.defDeadline = msg.defenseLeft ? Date.now() + msg.defenseLeft : 0;
+      ui.screen = msg.view ? 'game' : 'lobby';
+      if (ui.modal && ui.modal.type === 'lost') ui.modal = null;
+      nudgeIfNeeded(prev, msg.view);
+      return render();
+    }
+    if (msg.t === 'error') { ui.error = msg.message; return render(); }
+    if (msg.t === 'refused') { const code = ui.roomCode; leaveOnline(); ui.error = msg.message; ui.screen = 'join'; return renderJoin(code); }
+    if (msg.t === 'kicked') { session.del('tmnt.lastJoin'); leaveOnline(); ui.error = 'The host removed you from the room.'; ui.screen = 'title'; return render(); }
+    if (msg.t === 'ended') { session.del('tmnt.lastJoin'); leaveOnline(); ui.error = 'The host closed the room.'; ui.screen = 'title'; return render(); }
+  }
+
+  // Buzz the phone when it becomes your turn or a question arrives for you.
+  function nudgeIfNeeded(prev, v) {
+    if (!v || v.over) { document.title = 'TMNT Deck-Building'; return; }
+    const asked = (x) => !!(x && x.pending && x.pending.some((p) => p.options));
+    const myTurn = (x) => !!(x && x.turn === x.you);
+    const now = (myTurn(v) && !myTurn(prev)) || (asked(v) && !asked(prev));
+    if (now && navigator.vibrate) navigator.vibrate([120, 60, 120]);
+    document.title = (myTurn(v) || asked(v)) ? '● Your move · TMNT' : 'TMNT Deck-Building';
+  }
+
+  function showLost(message) {
+    ui.modal = { type: 'lost', message: message || 'The connection to the host dropped. Your seat is saved: tap Rejoin.' };
+    render();
+  }
+
+  // Close any online connection. The host tells everyone the room is closing.
+  function leaveOnline() {
+    clearInterval(ui.heartbeat);
+    clearInterval(ui.watch);
+    clearTimeout(ui.defTimer);
+    ui.defTimer = null; ui.defPending = null; ui.defDeadline = 0;
+    window.onbeforeunload = null;
+    document.title = 'TMNT Deck-Building';
+    if (ui.net) {
+      const old = ui.net;
+      ui.net = null;
+      if (ui.mode === 'host') {
+        ui.lobby.forEach((s) => { if (s.conn && s.conn.open) s.conn.send({ t: 'ended' }); });
+        setTimeout(() => old.close(), 300);
+      } else {
+        old.close();
+      }
+    }
+    ui.mode = 'local';
+    ui.lobby = [];
+    ui.guestView = null;
+    ui.state = null;
+  }
+
+  // ---------- Lobby ----------
+  function renderLobby() {
+    const host = ui.mode === 'host';
+    const list = host ? publicLobby() : ui.lobby;
+    const link = `${location.origin}${location.pathname}?join=${ui.roomCode}`;
+    const choose = ui.settings.charMode === 'choose';
+    const taken = (c, i) => list.some((s, j) => j !== i && s.character === c);
+    const n = list.filter((s) => s.connected).length;
+    const rows = list.map((s, i) => {
+      const canPick = choose && (host || i === ui.mySeat);
+      const charCell = !choose ? '<span class="small">dealt at the start</span>'
+        : canPick ? `<select data-change="pickChar" data-p="${i}">
+            <option value="">Random</option>
+            ${Object.keys(CHARS).map((c) => `<option value="${c}" ${s.character === c ? 'selected' : ''} ${taken(c, i) ? 'disabled' : ''}>${esc(CHARS[c].name)}${taken(c, i) ? ' (taken)' : ''}</option>`).join('')}
+          </select>`
+        : `<span style="color:${s.character ? charColor(s.character) : 'inherit'}">${s.character ? esc(CHARS[s.character].name) : '<span class="small">Random</span>'}</span>`;
+      return `<div class="lobby-row">
+        <span class="lobby-name">${s.isHost ? '👑' : s.connected ? '🟢' : '📴'} ${esc(s.name)}${i === ui.mySeat ? ' <i class="small">(you)</i>' : ''}</span>
+        ${charCell}
+        ${host ? `<span class="lobby-tools">
+          <button class="icon-btn" data-act="seatUp" data-p="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">▲</button>
+          <button class="icon-btn" data-act="seatDown" data-p="${i}" ${i === list.length - 1 ? 'disabled' : ''} aria-label="Move down">▼</button>
+          ${s.isHost ? '' : `<button class="icon-btn" data-act="kick" data-p="${i}" aria-label="Remove">✕</button>`}
+        </span>` : ''}
+      </div>`;
+    }).join('');
+    app.innerHTML = `
+      <section class="setup lobby">
+        <div class="room-code">Room code<b>${esc(ui.roomCode)}</b></div>
+        <p class="small">Others open the game, tap <b>Join a room</b> and type this code, or use this link:</p>
+        <div class="seat">
+          <input class="link-box" readonly value="${esc(link)}" aria-label="Invite link">
+          <button data-act="copyLink" data-link="${esc(link)}">Copy</button>
+        </div>
+        <h2>Players (${list.length}/${MAX_SEATS}) <span class="small">in turn order</span></h2>
+        <div class="lobby-list">${rows}</div>
+        ${host ? `
+          <label>Characters
+            <select data-change="charMode">
+              <option value="choose" ${choose ? 'selected' : ''}>Everyone chooses</option>
+              <option value="random" ${!choose ? 'selected' : ''}>Deal randomly</option>
+            </select>
+          </label>
+          <label>Game length
+            <select data-change="bosses">${TMNT.BOSS_COUNTS.map((b) => `<option value="${b}" ${b === ui.settings.bosses ? 'selected' : ''}>${b} Bosses${b === 11 ? ' (full game)' : ''}</option>`).join('')}</select>
+          </label>
+          ${ui.error ? `<p class="error">${esc(ui.error)}</p>` : ''}
+          <div class="stack">
+            <button class="primary big" data-act="startOnline" ${n >= TMNT.MIN_PLAYERS && n <= MAX_SEATS ? '' : 'disabled'}>Start</button>
+            ${n < TMNT.MIN_PLAYERS ? `<p class="small">Waiting for at least ${TMNT.MIN_PLAYERS} players…</p>` : ''}
+          </div>`
+        : `<p class="small">Game length: ${ui.settings.bosses} Bosses. Waiting for the host to start…</p>
+           ${ui.error ? `<p class="error">${esc(ui.error)}</p>` : ''}`}
+        <div class="stack"><button class="link" data-act="leaveRoom">Leave room</button></div>
+      </section>`;
+  }
+
+  // Room bar on the board: who's connected, and (host) skip someone who dropped out.
+  function renderRoomBar(v) {
+    const lob = ui.mode === 'host' ? publicLobby() : ui.lobby;
+    const blocking = new Set();
+    if (v.pending) v.pending.forEach((pr) => { if (!(pr.options && pr.player === v.you)) blocking.add(pr.player); });
+    if (!v.pending) blocking.add(v.turn);
+    const gone = lob.map((s, i) => ({ s, i })).filter(({ s, i }) => !s.connected && i !== v.you);
+    return `<div class="seatbar">
+      <span class="small">Room <b>${esc(ui.roomCode)}</b></span>
+      ${lob.map((s, i) => `<span class="seatbtn static ${s.connected ? '' : 'gone'}" style="--pc:${charColor(v.players[i] ? v.players[i].character : '')}">${s.connected ? '' : '📴 '}${esc(s.name)}</span>`).join('')}
+      ${ui.mode === 'host' ? gone.filter(({ i }) => blocking.has(i)).map(({ s, i }) => `
+        <span class="gone-note">${esc(s.name)} has lost connection. <button class="icon-btn" data-act="skipSeat" data-p="${i}">Skip for them</button></span>`).join('') : ''}
+    </div>`;
+  }
+
   // ---------- Drawing ----------
   function render() {
-    if (ui.screen === 'title') { modalEl.classList.add('hidden'); return renderTitle(); }
-    if (ui.screen === 'setup') { modalEl.classList.add('hidden'); return renderSetup(); }
+    const pages = { title: renderTitle, setup: renderSetup, hostStart: renderHostStart, join: () => renderJoin() };
+    if (pages[ui.screen]) { modalEl.classList.add('hidden'); return pages[ui.screen](); }
+    if (ui.screen === 'joining') return;
+    if (ui.screen === 'lobby') { renderLobby(); return renderModal(null); }
+    if (ui.mode === 'guest' && !ui.guestView) return;
     renderGame();
   }
 
@@ -417,9 +880,69 @@
     const uid = el.dataset.uid;
     switch (a) {
       case 'toSetup': ui.screen = 'setup'; ui.error = ''; return render();
-      case 'toTitle': ui.screen = 'title'; ui.modal = null; ui.state = null; return render();
+      case 'toTitle': if (ui.mode === 'guest') session.del('tmnt.lastJoin'); leaveOnline(); ui.screen = 'title'; ui.modal = null; ui.error = ''; return render();
       case 'start': return startGame();
-      case 'playAgain': ui.screen = 'setup'; ui.state = null; ui.modal = null; return render();
+      case 'playAgain':
+        ui.modal = null;
+        if (ui.mode === 'host') { ui.state = null; ui.screen = 'lobby'; return hostTick(); }
+        ui.screen = 'setup'; ui.state = null; return render();
+      case 'toHost': ui.screen = 'hostStart'; ui.error = ''; return render();
+      case 'toJoin': ui.screen = 'join'; ui.error = ''; return render();
+      case 'createRoom': {
+        const name = document.getElementById('name').value.trim();
+        if (!name) { ui.error = 'Type your name first.'; return render(); }
+        if (!window.Net || !Net.available()) { ui.error = 'Online play could not load. Check your internet connection and reload the page.'; return render(); }
+        store.set('tmnt.name', name);
+        return startHosting(name);
+      }
+      case 'resumeHost': {
+        const saved = store.get('tmnt.hostSave');
+        if (!saved) return render();
+        if (!window.Net || !Net.available()) { ui.error = 'Online play could not load. Check your internet connection and reload the page.'; return render(); }
+        return startHosting(saved.lobby.find((x) => x.isHost).name, saved);
+      }
+      case 'discardSave': store.del('tmnt.hostSave'); return render();
+      case 'joinRoom': {
+        const name = document.getElementById('name').value.trim();
+        const code = document.getElementById('code').value.trim().toUpperCase();
+        if (!name) { ui.error = 'Type your name first.'; return renderJoin(code); }
+        if (!/^[A-Z]{4}$/.test(code)) { ui.error = 'Room codes are 4 letters.'; return renderJoin(code); }
+        if (!window.Net || !Net.available()) { ui.error = 'Online play could not load. Check your internet connection and reload the page.'; return renderJoin(code); }
+        store.set('tmnt.name', name);
+        return connectToRoom(name, code);
+      }
+      case 'rejoin': {
+        const j = ui.lastJoin || session.get('tmnt.lastJoin');
+        if (!j) return render();
+        return connectToRoom(j.name, j.code);
+      }
+      case 'leaveRoom': session.del('tmnt.lastJoin'); leaveOnline(); ui.screen = 'title'; ui.error = ''; return render();
+      case 'copyLink': {
+        const link = el.dataset.link;
+        const box = app.querySelector('.link-box');
+        if (navigator.clipboard) navigator.clipboard.writeText(link).then(() => { el.textContent = 'Copied!'; }, () => box && box.select());
+        else if (box) box.select();
+        return;
+      }
+      case 'seatUp': case 'seatDown': {
+        const i = +el.dataset.p;
+        const j = a === 'seatUp' ? i - 1 : i + 1;
+        if (j < 0 || j >= ui.lobby.length) return;
+        [ui.lobby[i], ui.lobby[j]] = [ui.lobby[j], ui.lobby[i]];
+        ui.mySeat = ui.lobby.findIndex((x) => x.isHost);
+        return hostTick();
+      }
+      case 'kick': {
+        const i = +el.dataset.p;
+        const x = ui.lobby[i];
+        if (!x || x.isHost) return;
+        if (x.conn && x.conn.open) { x.conn.send({ t: 'kicked' }); const c = x.conn; setTimeout(() => c.close(), 300); }
+        ui.lobby.splice(i, 1);
+        ui.mySeat = ui.lobby.findIndex((y) => y.isHost);
+        return hostTick();
+      }
+      case 'startOnline': return startOnlineGame();
+      case 'skipSeat': return hostSkip(+el.dataset.p);
       case 'menu': ui.modal = { type: 'menu' }; return render();
       case 'showLog': ui.modal = { type: 'log' }; return render();
       case 'showDestroyed': ui.modal = { type: 'destroyed' }; return render();
@@ -432,8 +955,8 @@
       case 'buyPizza': return act({ type: 'buy', from: 'pizza' });
       case 'buyBoss': return act({ type: 'buy', from: 'boss' });
       case 'endTurn': {
-        const v = TMNT.viewFor(ui.state, seat());
-        const you = v.players[seat()];
+        const v = currentView();
+        const you = v.players[v.you];
         const hasLoc = [...you.inPlay, ...you.played].some((c) => CARDS[c.id].types.includes('Location'));
         if (hasLoc && v.available > 0) { ui.tokens = {}; ui.modal = { type: 'tokens' }; return render(); }
         return act({ type: 'endTurn', tokens: {} });
@@ -466,7 +989,35 @@
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.card[data-act]')) { e.preventDefault(); e.target.click(); }
     if (e.key === 'Escape' && ui.modal) { ui.modal = null; render(); }
   });
-  modalEl.addEventListener('click', (e) => { if (e.target === modalEl) { ui.modal = null; render(); } });
+  modalEl.addEventListener('click', (e) => { if (e.target === modalEl && !(ui.modal && ui.modal.type === 'lost')) { ui.modal = null; render(); } });
+
+  // Drop-down changes in the lobby.
+  document.addEventListener('change', (e) => {
+    const el = e.target.closest('[data-change]');
+    if (!el) return;
+    const what = el.dataset.change;
+    if (what === 'pickChar') {
+      const c = el.value || null;
+      if (ui.mode === 'host') { setCharacter(+el.dataset.p, c); return hostTick(); }
+      if (ui.mode === 'guest' && ui.net) ui.net.send({ t: 'pick', character: c });
+    }
+    if (what === 'charMode' && ui.mode === 'host') { ui.settings.charMode = el.value; return hostTick(); }
+    if (what === 'bosses' && ui.mode === 'host') { ui.settings.bosses = +el.value; return hostTick(); }
+  });
+
+  // Defense countdowns tick down on screen.
+  setInterval(() => {
+    document.querySelectorAll('.countdown').forEach((el) => {
+      el.textContent = Math.max(0, Math.ceil((+el.dataset.deadline - Date.now()) / 1000)) + 's';
+    });
+  }, 250);
+
+  // For testing from the browser console (the host already holds the whole game).
+  window.TMNT_UI = ui;
+  window.TMNT_HOST_TICK = () => hostTick();
+
+  // Opened from an invite link: go straight to the Join screen.
+  if (new URLSearchParams(location.search).get('join')) ui.screen = 'join';
 
   render();
 })();

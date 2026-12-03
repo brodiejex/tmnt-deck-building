@@ -984,6 +984,7 @@
         duration: pl.duration.map(card),
         tokens: { ...pl.tokens },
         taser: { ...pl.taser },
+        vp: scorePlayer(s, i).vp,
       })),
       // Only your own questions are shown in full; others just see who we're waiting for.
       pending: s.pending ? s.pending.prompts.map((pr) => (

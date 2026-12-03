@@ -118,3 +118,18 @@ Checked: a whole 3-player game played to the end through the phone layout with n
 
 Buying is done with the Buy button under each Line-Up card rather than by tapping the card, so a mis-tap can't spend your Power.
 
+## Stage 4 results (2026-12-02)
+Built (`online.js`, the online part of `game.js`):
+- **Title screen:** Host a room, Join a room, Test game. An invite link (`?join=CODE`) opens the Join screen with the code filled in.
+- **Host lobby:** big room code, invite link with Copy, players in turn order (move up/down, remove), Characters "Everyone chooses" (each player picks on their own screen; taken ones are greyed out; anyone left on Random is dealt one) or "Deal randomly", game length 5/7/9/11 Bosses, Start when 3–6 players are connected.
+- **Host runs the rules:** guests send actions; the host checks them and sends each player only their own view, so no one can see other hands or deck order.
+- **Defense timer:** 20 seconds, counting down on the question; anyone who hasn't answered doesn't defend.
+- **Dropped players:** each guest checks in every 3 seconds; after 10 seconds of silence they show as 📴. If the game is waiting on them, the host gets **Skip for them** (their questions get the smallest answer and their turn ends). They come back by joining again with the same name (any capitals), or with the **Rejoin** button.
+- **Host save:** the host's browser saves the game between moves. If the host's browser closes, the title screen offers **Reopen it**; the room opens with the same code when it can, and everyone rejoins by name. (Anything done in the middle of a card's question since the last save is lost.)
+- Phones buzz and the tab title shows "● Your move" when it's your turn or a question is waiting.
+- Game over goes to every player; the host's **Play again** takes everyone back to the lobby.
+
+Tested with four browser tabs (host plus three guests): joining, picking Characters, several rounds played by all four at once, the 20-second timer answering for a player who never responded, a guest's tab closing (shown as dropped, Skip for them, rejoining by name), the host's tab reloading mid-game (Reopen it with the same code, everyone rejoined), game over and Play again. 153 rules checks still pass.
+
+Not tested yet: real phones on different networks. Some home networks block direct connections; if a family member can't join from outside the house, a relay server can be added to `RELAY_SERVERS` in `online.js`.
+
