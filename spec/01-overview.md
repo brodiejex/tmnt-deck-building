@@ -105,3 +105,16 @@ Simulated again with the same simple player, now using every card effect, 100 ga
 
 **What this means:** card effects made a big difference. At 6 players about 10 of 11 Bosses are beaten now (it was 7 in stage 1), so when the Line-Up runs out it is usually during the last Boss or two, often Super Shredder, who needs 12 Power and a card destroyed. The simple player buys badly (always the most expensive card), so real players should do better. Worth watching when the family plays, but no rule change is needed yet.
 
+## Stage 3 results (2026-12-02)
+Built:
+- **Card images:** `tools/shrink-images.ps1` turns your PNGs into `img/cards/` (full size, 822 px, for the zoom, about 250 KB each) and `img/thumbs/` (300 px, for the board, about 45 KB each, 4.4 MB in all). `tools/image-list.txt` says which file belongs to which card. Re-run the script after changing any card picture.
+- **Game screen** (`index.html`, `game.js`, `style.css`): title screen with a link back to Game Night, a test-game setup (3–6 players, pick or random Characters, 5/7/9/11 Bosses), and the board: Boss with its current cost, attack status and why it can't be beaten yet; the Line-Up and Pizza Party with Buy buttons; a strip of players (tap one to see their discard pile and cards in play); your Character card, Power, hand, played cards, waiting Duration cards and Locations with tokens; a log; the destroyed pile. Questions slide up from the bottom with the asking card shown and the choices as card pictures (red for Defense). Ending your turn with Power left and a Location asks how many tokens to add. Game over shows the scores.
+- **Card zoom** (`zoom.js`): hover on a computer, press and hold about half a second on a phone. A quick tap still plays the card or answers the question; a hold never does.
+- **Phone layout:** card rows scroll sideways, and a bar fixed to the bottom shows your Power and End turn.
+- The screen only reads `TMNT.viewFor(state, seat)` and sends actions, so stage 4 can move the rules to the host without changing it. For now a seat bar at the top follows whoever has to act, or shows any seat you pick.
+- The old test table moved to `debug.html`.
+
+Checked: a whole 3-player game played to the end through the phone layout with no errors; hover zoom, hold zoom and quick taps tested; 153 rules checks still pass; every card has both pictures.
+
+Buying is done with the Buy button under each Line-Up card rather than by tapping the card, so a mis-tap can't spend your Power.
+

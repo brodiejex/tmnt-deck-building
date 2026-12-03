@@ -355,7 +355,7 @@
         if (options.length === 0) return [];
         const lo = Math.min(min, options.length);
         const hi = Math.min(max, options.length);
-        return yield { prompts: [{ player: p, text, options, min: lo, max: hi, source: x.card ? x.card.name : '' }] };
+        return yield { prompts: [{ player: p, text, options, min: lo, max: hi, source: x.card ? x.card.name : '', sourceId: x.card ? x.card.id : null }] };
       },
       *askCards(text, uids, min = 1, max = 1) {
         return yield* x.ask(text, uids.map((u) => ({ value: u, label: cardOf(s, u).name, cardId: s.cards[u] })), min, max);
@@ -419,7 +419,7 @@
       forPlayer(q) { return makeCtx(s, q, uid, opts); },
       // Attack on every other player; each may defend. fn(q, ctxForQ) runs for each undefended player.
       *attackOthers(fn) {
-        const defended = yield* askDefense(s, x.others(), `${x.card ? x.card.name : 'An attack'} attacks`, {});
+        const defended = yield* askDefense(s, x.others(), `${x.card ? x.card.name : 'An attack'} attacks`, { sourceId: x.card ? x.card.id : null });
         for (const q of x.others()) if (!defended.has(q)) yield* fn(q, makeCtx(s, q, uid, opts));
       },
       // Play a card that isn't from your hand (Usagi, Kitsune, the reveal Team-Ups).
@@ -457,7 +457,7 @@
         player: q,
         text: `${attackName}: use a Defense card to avoid it?`,
         options: [{ value: 'none', label: "Don't defend" }, ...cards.map((u) => ({ value: u, label: cardOf(s, u).name, cardId: s.cards[u] }))],
-        min: 1, max: 1, source: attackName, defense: true,
+        min: 1, max: 1, source: attackName, sourceId: o.sourceId || null, defense: true,
       });
     }
     const defended = new Set();
@@ -570,7 +570,7 @@
         const opts = [{ value: 'discard', label: 'Discard pile' }];
         if (choices.includes('top')) opts.push({ value: 'top', label: 'Top of your deck' });
         if (choices.includes('shuffle')) opts.push({ value: 'shuffle', label: 'Shuffle into your deck' });
-        const r = yield { prompts: [{ player: p, text: `Where should ${card.name} go?`, options: opts, min: 1, max: 1, source: card.name }] };
+        const r = yield { prompts: [{ player: p, text: `Where should ${card.name} go?`, options: opts, min: 1, max: 1, source: card.name, sourceId: card.id }] };
         dest = r[0];
         if (dest === 'top' && hasType(card, 'Ally')) t.flags.leoTop = true;
         if (dest === 'shuffle') t.flags.donnieShuffle = true;
@@ -749,7 +749,7 @@
       const bossId = s.cards[s.activeBoss];
       let avoided = t.dodged;
       if (!avoided) {
-        const d = yield* askDefense(s, [p], `${cardOf(s, s.activeBoss).name} attacks at the start of your turn`, {});
+        const d = yield* askDefense(s, [p], `${cardOf(s, s.activeBoss).name} attacks at the start of your turn`, { sourceId: bossId });
         avoided = d.has(p);
       }
       t.attackOn = !avoided;
@@ -804,7 +804,7 @@
       const fa = FX().BOSS[b.id] && FX().BOSS[b.id].first;
       if (fa) {
         const all = s.players.map((_, i) => (p + i) % s.players.length);
-        const defended = yield* askDefense(s, all, `${b.name} appears and attacks`, { onlySplinter: b.id === 'super-shredder' });
+        const defended = yield* askDefense(s, all, `${b.name} appears and attacks`, { onlySplinter: b.id === 'super-shredder', sourceId: b.id });
         for (const q of all) {
           if (defended.has(q)) continue;
           yield* fa(makeCtx(s, q, s.activeBoss, {}));
@@ -966,6 +966,7 @@
       mainDeckLeft: s.mainDeck.length,
       activeBoss: s.activeBoss ? card(s.activeBoss) : null,
       activeBossCost: bossCost(s),
+      powerForBoss: powerForBoss(s),
       bossBlock: s.activeBoss ? bossBlock(s) : null,
       bossesLeft: s.bossStack.length,
       attackOn: s.turnInfo.attackOn,

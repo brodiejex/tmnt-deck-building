@@ -1,0 +1,101 @@
+fearless-leader|Ally - Fearless Leader x1.png
+fugitoid|Ally - Fugitoid x1.png
+harold-lilja|Ally - Harold Lilja x1.png
+master-of-machines|Ally - Master of Machines x1.png
+nightwatcher|Ally - Nightwatcher x1.png
+party-animal|Ally - Party Animal x2.png
+punk-frogs|Ally - Punk Frogs x2.png
+splinter|Ally - Splinter x1.png
+triceratons|Ally - Triceratons x2.png
+usagi-yojimbo|Ally - Usagi Yojimbo x1.png
+vernon-fenwick|Ally - Vernon Fenwick x2.png
+angel-bridge|Ally -Angel Bridge x1.png
+neutrinos|Aly - Neutrinos x2.png
+herman|Ally_Mutanimal - Herman the Hermit Crab x2.png
+man-ray|Ally_Mutanimal - Man Ray x2.png
+mondo-gecko|Ally_Mutanimal - Mondo Gecko x1.png
+monkey-brains|Ally_Mutanimal - Monkey Brains x1.png
+mutagen-man|Ally_Mutanimal - Mutagen Man x1.png
+pigeon-pete|Ally_Mutanimal - Pigeon Pete x2.png
+sally-pride|Ally_Mutanimal - Sally Pride x2.png
+slash|Ally_Mutanimal - Slash x1.png
+bebop-1980|Foe - 1980s Bebop x2.png
+rocksteady-1980|Foe - 1980s Rocksteady x2.png
+super-bebop|Foe - Super Bebop x2.png
+mighty-rocksteady|Foe - Mighty Rocksteady x2.png
+agent-bishop|Foe - Agent Bishop x1.png
+baxter-the-fly|Foe - Baxter the Fly x2.png
+bludgeon|Foe - Bludgeon x2.png
+chrell|Foe - Ch'rell x1.png
+chrome-dome|Foe - Chrome Dome x2.png
+dogpound-fishface|Foe - Dogpound_Fishface x2.png
+foot-elite-guard|Foe - Foot Elite Guard x2.png
+granitor|Foe - Granitor x1.png
+trag|Foe - Trag x1.png
+kitsune|Foe - Kitsune x1.png
+koya|Foe - Koya x2.png
+lord-dregg|Foe - Lord Dregg x2.png
+rahzar|Foe - Rahzar x1.png
+tokka|Foe - Tokka x1.png
+tatsu|Foe - Tatsu x2.png
+tiger-claw|Foe - Tiger Claw x2.png
+battle-shell|Machine - Battle Shell x3.png
+portal-projector|Machine - Donatello's Portal Projector x3.png
+metalhead|Machine - Metalhead x2.png
+smoke-bombs|Machine - Ninja Smoke Bombs x4.png
+nobodys-suit|Machine - Nobody's Suit x3.png
+taser-weapons|Machine - Taser Weapons x2.png
+turtle-blimp|Machine - Turtle Blimp x3.png
+turtle-com|Machine - Turtle Com x2.png
+turtle-cycle|Machine - Turtle Cycle x3.png
+turtle-van|Machine - Turtle Van x3.png
+turtle-power|Team-up - Turtle Power x3.png
+casey-april|Team-Up - Casey_April x1.png
+donatello-fugitoid|Team-Up - DonatelloFugitoid x1.png
+leonardo-jennika|Team-up - Leonardo_Jennika x1.png
+leonardo-usagi|Team-up - Leonardo_Usagi x1.png
+donatello-metalhead|Team-up - Donatello_Metalhead x1.png
+donatello-splinter|Team-Up - Donatello_Splinter x1.png
+leonardo-splinter|Team-up - Leonardo_Splinter x1.png
+michelangelo-splinter|Team-up - Michelangelo_Splinter x1.png
+rafael-splinter|Team-up - Rafael_Splinter x1.png
+mikey-mondo|Team-up - Michelangelo_Mondo Gecko x1.png
+mikey-april|Team-up - Mikey_April x1.png
+rafael-alopex|Team-up - Rafael_Alopex x1.png
+rafael-casey|Team-up - Rafael_Casey Jones x1.png
+sewer-lair|Location - Sewer x1.png
+burnow-island|Location - Burnow Island x1.png
+channel-6|Location - Channel 6 x1.png
+lilja-lab|Location - Lab x1.png
+pizza-parlor|Location - Pizza parlor x1.png
+technodrome|Location - Technodrome x1.png
+old-hob|Boss - Old Hob x1.png
+hun|Boss - Hun x1.png
+karai|Boss - Karai x1.png
+evil-metalhead|Boss - Evil Metalhead x1.png
+baxter-stockman|Boss - Baxter Stockman x1.png
+leatherhead|Boss - Leatherhead x1.png
+rat-king|Boss - The Rat King x1.png
+bebop-rocksteady|Boss - Bebop & Rocksteady x1.png
+shredder|Boss - Shredder x1.png
+krang|Boss - Krang x1.png
+super-shredder|Boss - Super Shedder x1.png
+leonardo|Character - Leonardo x1.png
+donatello|Character - Donatello x1.png
+michelangelo|Character - Michelangelo x1.png
+raphael|Character - Raphael x1.png
+april|Character - April O’Neil x1.png
+casey|Character - Casey Jones x1.png
+jennika|Character - Jennika x1.png
+alopex|Character - Alopex x1.png
+ninja-strike|Starter - Ninja Strike x30.png
+henchmen|Henchmen x36.png
+pizza-party|Pizza Party x16.png
+sig-leo|Starter - Leo's Signature x1.png
+sig-donnie|Starter - Donnie's Signature x1.png
+sig-mikey|Starter - Mikey's Signature x1.png
+sig-raph|Starter - Raph's Signature x1.png
+sig-april|Starter - April's Signature x1.png
+sig-casey|Starter - Casey's Signature x1.png
+sig-jennika|Starter - Jennika's Signature x1.png
+sig-alopex|Starter - Alopex's Signature x1.png

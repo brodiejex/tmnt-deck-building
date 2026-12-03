@@ -34,7 +34,7 @@
 - The Remote tab should be readable on a phone screen over Meet: few cards per row and the Power total always visible.
 
 ## Card images
-- Your PNGs (about 1 MB each, 101 files) get shrunk to roughly 800 px wide (big enough to stay sharp when zoomed on a phone) and stored as about 80–150 KB each in `img/cards/`, keeping the originals untouched in your Pictures folder.
+- Your PNGs (101 files, already 822 px wide) are saved as JPEGs: full size in `img/cards/` (about 250 KB each, only loaded for the zoom) and 300 px wide in `img/thumbs/` (about 45 KB each, for the board). The originals stay untouched in your Pictures folder. Made by `tools/shrink-images.ps1`.
 - The image is the card; the game stores the card's text separately to run its rules and to show a text version in the log and for screen readers.
 - Any card-image change later means re-running the shrink step.
 
