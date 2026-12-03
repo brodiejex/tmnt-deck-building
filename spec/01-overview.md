@@ -150,3 +150,9 @@ Tested with browser tabs: the host plus two Remote seats played 23 rounds to gam
 
 Not tested yet: the **📺 Open screen** button itself in a normal browser (the test browser opened the tabs by address instead; a pop-up blocker may ask once), and sharing the tab in a real Meet call.
 
+## Stage 6 results (2026-12-02)
+- The game has its own Netlify site, **brodiegames-tmnt-deck-building**, which redeploys by itself whenever `main` is pushed. Checked on the site: the test game starts, every card picture loads, online play (PeerJS) loads, no console errors.
+- Checked that the game works from a sub-address (as `/tmnt-deck-building/`), since Game Night shows it at **brodiegames.netlify.app/tmnt-deck-building/**. All files use relative paths; invite links and Remote screen links are built from the page's own address.
+- Game Night card added in `game-night/games.js`: 🐢 TMNT Deck-Building, 3–6 players.
+- Still to do: the family test (a real game with separate phones, and the Remote seat over Google Meet).
+
