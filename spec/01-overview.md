@@ -133,3 +133,20 @@ Tested with four browser tabs (host plus three guests): joining, picking Charact
 
 Not tested yet: real phones on different networks. Some home networks block direct connections; if a family member can't join from outside the house, a relay server can be added to `RELAY_SERVERS` in `online.js`.
 
+## Stage 5 results (2026-12-02)
+Built (Remote seats in `game.js`, styles in `style.css`):
+- **Lobby (host):** type a name and tap **📺 Add Remote seat**. The seat shows as 📺 in the player list; the host picks its Character, moves it in the turn order, or removes it like any other seat. **📺 Open screen** opens that player's screen in a new tab (also on the board's room bar during the game).
+- **Remote screen tab:** shows only that player's view, talks to the host's tab on the same computer (no internet needed between them), and is meant to be shared in Google Meet. Its tab title is "📺 Name's screen" so it's easy to pick in Meet.
+  - Their own hand is shown first, then the Boss and the Line-Up, all wrapping onto new rows so nothing hides off the side.
+  - Every card they can call out has a big yellow **number under it**: hand 1, 2, 3…, then the Boss, then the Line-Up cards and Pizza Party, then **Play all basic cards** and **End turn**. When a question comes up, only its choices are numbered (1, 2, 3…), and the same for the tokens box.
+  - The host clicks the number, or types it on the keyboard (two-digit numbers: type both digits quickly, or type and press Enter).
+  - Power is always shown in a bar at the bottom.
+  - Hovering a card still shows it big, so the host can show the Remote player a card up close.
+- **No Defense timer for Remote seats:** the game waits for the host to answer for them. The host's own tab says "Answer for Ben on their 📺 screen" while it waits.
+- Remote seats are saved with the host's game, so **Reopen it** brings them back; an open Remote tab picks the game up again by itself, and reloading a Remote tab also reconnects. Closing the room shows "The host closed the room" on the Remote tab.
+- Players who join online can't take over a Remote seat by using the same name.
+
+Tested with browser tabs: the host plus two Remote seats played 23 rounds to game over with automatic clickers. Also checked: typing a number plays that card, a real Defense question (Krang) on a Remote seat waited over 20 seconds without timing out and was then answered by clicking number 1, the host reloaded and reopened with both Remote tabs following, game over and Play again showed on the Remote tabs, and closing the room. No console errors.
+
+Not tested yet: the **📺 Open screen** button itself in a normal browser (the test browser opened the tabs by address instead; a pop-up blocker may ask once), and sharing the tab in a real Meet call.
+

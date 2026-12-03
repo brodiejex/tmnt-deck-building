@@ -255,3 +255,42 @@ input.wide { width: 100%; font: inherit; padding: 10px 12px; border-radius: 10px
   .prompt-text { font-size: 1.05rem; }
   .source-card { width: 54px; }
 }
+
+/* ---------- Remote seat screen (shared in Google Meet) ---------- */
+.remote-add { margin-top: 12px; text-align: left; }
+.remote { font-size: 1.15rem; --cw: 140px; --cw-hand: 160px; --cw-small: 96px; --cw-boss: 160px; }
+.remote .board { max-width: 1150px; padding-bottom: 140px; }
+.remote .main-grid { grid-template-columns: 1fr; }
+.remote .log-col { display: none; }
+.remote .main-col .you { order: -1; }  /* their own cards first */
+.remote .topbar .brand { font-size: 1.3rem; color: var(--gold); }
+.remote .card.has-num { overflow: visible; margin-bottom: 42px; }
+.remote .card img { border-radius: 7px; }
+.num {
+  position: absolute; left: 50%; bottom: -40px; transform: translateX(-50%); z-index: 2;
+  min-width: 2.1em; padding: 0 10px; border-radius: 999px; text-align: center;
+  background: var(--gold); color: #1d1500; font-weight: 900; font-size: 1.7rem; line-height: 1.35;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6); pointer-events: none;
+}
+.num.inline { position: static; transform: none; display: inline-block; font-size: 1.25rem; min-width: 1.7em; padding: 0 6px; margin-right: 8px; }
+.remote .prompt-buttons button, .remote .stack button { font-size: 1.15rem; padding: 10px 18px; }
+.remote .prompt-text { font-size: 1.5rem; }
+.remote .you-buttons [data-act="endTurn"] { display: none; }
+.remote .phone-bar {
+  display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
+  align-items: center; gap: 14px; padding: 10px 18px;
+  background: #0b1a10; border-top: 3px solid var(--pc); box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.5);
+}
+.remote .phone-bar .power { font-size: 2.6rem; }
+.remote .phone-bar button { margin-left: auto; padding: 10px 24px; font-size: 1.2rem; }
+.remote-wait { font-size: 1.1rem; }
+#typed-box { position: fixed; top: 14px; right: 14px; z-index: 80; background: var(--gold); color: #1d1500; font-weight: 900; font-size: 2.4rem; padding: 4px 18px; border-radius: 14px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6); }
+#typed-box.note { font-size: 1.2rem; background: #5c1b16; color: #ffd2cc; }
+
+/* On a shared screen nothing should hide off to the side: rows wrap. */
+.remote .lineup, .remote .hand, .remote .prompt-cards { flex-wrap: wrap; overflow: visible; }
+@media (max-width: 640px) {
+  .remote { --cw: 104px; --cw-hand: 116px; --cw-small: 72px; --cw-boss: 116px; }
+  .remote .num { font-size: 1.4rem; bottom: -36px; }
+  .remote .card.has-num { margin-bottom: 38px; }
+}

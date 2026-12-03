@@ -4,6 +4,9 @@
 //   local: a test game, every seat on this screen.
 //   host:  this browser holds the game and runs the rules for everyone.
 //   guest: this browser shows the view the host sends and sends actions back.
+//   remote: a second tab on the host's computer showing one Remote seat's view
+//           (shared in Google Meet), with every choice numbered. It talks to the
+//           host's tab through a BroadcastChannel, not over the internet.
 
 (function () {
   'use strict';
@@ -13,8 +16,8 @@
   const GAME_NIGHT = 'https://brodiegames.netlify.app/';
 
   const ui = {
-    screen: 'title',     // 'title' | 'setup' | 'hostStart' | 'join' | 'joining' | 'lobby' | 'game'
-    mode: 'local',        // 'local' | 'host' | 'guest'
+    screen: 'title',     // 'title' | 'setup' | 'hostStart' | 'join' | 'joining' | 'lobby' | 'game' | 'remoteWait'
+    mode: 'local',        // 'local' | 'host' | 'guest' | 'remote'
     state: null,          // the full game (local and host only)
     guestView: null,      // the view the host last sent (guest only)
     mySeat: 0,            // this browser's seat in online play
@@ -30,7 +33,14 @@
     modal: null,          // { type: 'tokens' | 'player' | 'destroyed' | 'log' | 'menu', ... }
     tokens: {},
     error: '',
+    remoteName: '',       // remote tab: whose screen this is
+    remoteNote: '',       // remote tab: message shown while waiting
+    numbered: [],         // remote tab: what each number does, in order
+    typed: '',            // remote tab: digits typed so far
   };
+  // Remote screens on this computer talk to the host's tab through this.
+  const remoteChan = 'BroadcastChannel' in window ? new BroadcastChannel('tmntdb-remote') : null;
+  const isRemoteSeat = (i) => !!(ui.lobby[i] && ui.lobby[i].isRemote);
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const charColor = (c) => (CHARS[c] ? CHARS[c].color : '#6bd16b');
@@ -49,7 +59,7 @@
     return ui.mySeat;
   }
   function currentView() {
-    if (ui.mode === 'guest') return ui.guestView;
+    if (ui.mode === 'guest' || ui.mode === 'remote') return ui.guestView;
     return TMNT.viewFor(ui.state, seat());
   }
 
@@ -59,6 +69,10 @@
     ui.error = '';
     if (ui.mode === 'guest') {
       if (ui.net) ui.net.send({ t: 'action', action });
+      return;
+    }
+    if (ui.mode === 'remote') {
+      if (remoteChan) remoteChan.postMessage({ t: 'raction', name: ui.remoteName, action });
       return;
     }
     try {
@@ -228,7 +242,7 @@
 
     // Players strip
     const strip = v.players.map((pl, i) => `
-      <button class="pchip ${i === v.turn ? 'turn' : ''} ${i === me ? 'me' : ''}" data-me="${ui.mode === 'local' ? '(shown)' : '(you)'}" style="--pc:${charColor(pl.character)}" data-act="showPlayer" data-p="${i}">
+      <button class="pchip ${i === v.turn ? 'turn' : ''} ${i === me ? 'me' : ''}" data-me="${ui.mode === 'local' ? '(shown)' : ui.mode === 'remote' ? '(this screen)' : '(you)'}" style="--pc:${charColor(pl.character)}" data-act="showPlayer" data-p="${i}">
         <span class="pname">${i === v.turn ? '▶ ' : ''}${esc(pl.name)}</span>
         <span class="pchar">${esc(CHARS[pl.character].name)}${v.abilitiesOff[i] ? ' <span class="off-tag">ability off</span>' : ''}</span>
         <span class="pstats">🂠 ${pl.deckCount} · ✋ ${pl.handCount} · 🗑 ${pl.discard.length} · 🍕 ${pl.vp} VP</span>
@@ -258,7 +272,7 @@
     app.innerHTML = `
       <div class="board">
         <header class="topbar">
-          <button class="link brand" data-act="menu">🐢 TMNT</button>
+          ${ui.mode === 'remote' ? `<span class="brand">📺 ${esc(you.name)}'s screen</span>` : '<button class="link brand" data-act="menu">🐢 TMNT</button>'}
           <span>Round ${v.turnNumber}</span>
           <span class="counts">Main deck ${v.mainDeckLeft} · Henchmen ${v.henchmenLeft}</span>
           <span class="spacer"></span>
@@ -269,7 +283,7 @@
         ${turnBanner}
         <div class="latest">${esc(v.log[v.log.length - 1] || '')}</div>
         ${ui.error ? `<p class="error">${esc(ui.error)}</p>` : ''}
-        ${!myPrompt && waitingOn.length ? `<div class="waiting">Waiting for ${esc(waitingOn.join(', '))} to choose…</div>` : ''}
+        ${!myPrompt && waitingOn.length ? `<div class="waiting">Waiting for ${esc(waitingOn.join(', '))} to choose…${ui.mode === 'host' && remoteWaiting(v).length ? ` <b>Answer for ${esc(remoteWaiting(v).join(', '))} on their 📺 screen.</b>` : ''}</div>` : ''}
 
         <div class="main-grid">
           <div class="main-col">
@@ -309,8 +323,8 @@
           </aside>
         </div>
       </div>
-      ${myTurn && !myPrompt ? `<div class="phone-bar" style="--pc:${charColor(you.character)}">
-        <span class="power-label">Power</span><span class="power">${avail}</span>
+      ${(myTurn || ui.mode === 'remote') && !myPrompt && !v.over ? `<div class="phone-bar" style="--pc:${charColor(you.character)}">
+        <span class="power-label">Power</span><span class="power">${myTurn ? avail : '–'}</span>
         <button class="primary" data-act="endTurn" ${canAct ? '' : 'disabled'}>End turn</button>
       </div>` : ''}
       ${myPrompt && !v.over ? renderPrompt(myPrompt, v) : ''}
@@ -380,8 +394,8 @@
             <tr><th>Player</th><th>VP</th><th>Bosses</th><th>Cards</th><th>Bonus</th></tr>${rows}
           </table>
           <div class="stack">
-            ${ui.mode === 'guest' ? '<p class="small">The host can start another game.</p>' : '<button class="primary big" data-act="playAgain">Play again</button>'}
-            <button class="link" data-act="toTitle">${ui.mode === 'local' ? 'Title screen' : 'Leave room'}</button>
+            ${ui.mode === 'guest' || ui.mode === 'remote' ? '<p class="small">The host can start another game.</p>' : '<button class="primary big" data-act="playAgain">Play again</button>'}
+            ${ui.mode === 'remote' ? '' : `<button class="link" data-act="toTitle">${ui.mode === 'local' ? 'Title screen' : 'Leave room'}</button>`}
           </div>
         </section>
       </div>`;
@@ -549,7 +563,7 @@
       const name = String(msg.name || '').trim().slice(0, 14) || 'Turtle';
       const clientId = String(msg.clientId || '');
       const same = ui.lobby.find((s) => s.name.toLowerCase() === name.toLowerCase());
-      const guestSeat = same && !same.isHost;
+      const guestSeat = same && !same.isHost && !same.isRemote;
       if (!ui.state) {
         const sameDevice = guestSeat && clientId && same.clientId === clientId;
         const droppedOut = guestSeat && !(same.conn && same.conn.open);
@@ -588,9 +602,9 @@
 
   // A closed tab or a sleeping phone can leave a connection looking open, so a
   // guest only counts as connected while their heartbeat keeps arriving.
-  const connected = (s) => !!s.isHost || !!(s.conn && s.conn.open && Date.now() - (s.lastSeen || 0) < SILENT_MS);
+  const connected = (s) => !!s.isHost || !!s.isRemote || !!(s.conn && s.conn.open && Date.now() - (s.lastSeen || 0) < SILENT_MS);
   function publicLobby() {
-    return ui.lobby.map((s) => ({ name: s.name, isHost: !!s.isHost, connected: connected(s), character: s.character }));
+    return ui.lobby.map((s) => ({ name: s.name, isHost: !!s.isHost, isRemote: !!s.isRemote, connected: connected(s), character: s.character }));
   }
 
   function broadcast() {
@@ -600,13 +614,54 @@
       if (!s.conn || !s.conn.open) return;
       s.conn.send({ t: 'sync', code: ui.roomCode, you: i, lobby: pub, settings: ui.settings, view: ui.state ? TMNT.viewFor(ui.state, i) : null, defenseLeft: left });
     });
+    // Remote screens (other tabs on this computer). They get no Defense timer.
+    if (remoteChan) ui.lobby.forEach((s, i) => {
+      if (!s.isRemote) return;
+      remoteChan.postMessage({ t: 'rsync', name: s.name, code: ui.roomCode, you: i, lobby: pub, settings: ui.settings, view: ui.state ? TMNT.viewFor(ui.state, i) : null });
+    });
+  }
+
+  // Names of Remote seats the game is waiting on (the host answers in their tab).
+  function remoteWaiting(v) {
+    if (!v.pending) return [];
+    return v.pending.filter((pr) => pr.waiting && isRemoteSeat(pr.player)).map((pr) => v.players[pr.player].name);
+  }
+
+  // The host's tab answers Remote screens on this computer.
+  function hostRemoteMessage(msg) {
+    if (msg.t === 'rhello') return broadcast();
+    if (msg.t !== 'raction' || !ui.state) return;
+    const i = ui.lobby.findIndex((s) => s.isRemote && s.name === msg.name);
+    if (i < 0) return;
+    try {
+      TMNT.applyAction(ui.state, i, msg.action);
+    } catch (e) {
+      remoteChan.postMessage({ t: 'rerror', name: msg.name, message: e.message });
+    }
+    hostTick();
+  }
+
+  function addRemoteSeat(name) {
+    if (!remoteChan) return 'This browser cannot open Remote screens. Try Chrome or Edge.';
+    if (!name) return 'Type the Remote player\'s name first.';
+    if (ui.lobby.length >= MAX_SEATS) return 'The room is full (6 players).';
+    if (ui.lobby.some((s) => s.name.toLowerCase() === name.toLowerCase())) return 'Someone in this room already has that name.';
+    ui.lobby.push({ name, isRemote: true, character: null });
+    return '';
+  }
+
+  function openRemote(name) {
+    const url = `${location.origin}${location.pathname}?remote=${encodeURIComponent(name)}`;
+    const w = window.open(url, `tmntdb-remote-${name}`);
+    if (!w) { ui.error = 'The browser blocked the new tab. Allow pop-ups for this page and try again.'; render(); }
   }
 
   // Defense questions get 20 seconds; then anyone who hasn't answered doesn't defend.
   function checkDefenseTimer() {
     const s = ui.state;
     const p = s && s.pending;
-    const open = p ? p.prompts.filter((pr) => pr.defense && !(pr.id in p.answers)) : [];
+    // Remote seats have no timer: the game waits for the host to answer for them.
+    const open = p ? p.prompts.filter((pr) => pr.defense && !(pr.id in p.answers) && !isRemoteSeat(pr.player)) : [];
     if (!open.length) {
       clearTimeout(ui.defTimer);
       ui.defTimer = null; ui.defPending = null; ui.defDeadline = 0;
@@ -621,7 +676,7 @@
       if (!s2 || s2.pending !== p) return;
       for (const pr of p.prompts) {
         if (s2.pending !== p) break;
-        if (pr.defense && !(pr.id in p.answers)) {
+        if (pr.defense && !(pr.id in p.answers) && !isRemoteSeat(pr.player)) {
           try { TMNT.choose(s2, pr.player, ['none']); } catch (e) { /* already answered */ }
         }
       }
@@ -639,7 +694,7 @@
     if (s.pending) return;
     store.set('tmnt.hostSave', {
       code: ui.roomCode,
-      lobby: ui.lobby.map((x) => ({ name: x.name, isHost: !!x.isHost, character: x.character, clientId: x.clientId })),
+      lobby: ui.lobby.map((x) => ({ name: x.name, isHost: !!x.isHost, isRemote: !!x.isRemote, character: x.character, clientId: x.clientId })),
       settings: ui.settings, state: s, mySeat: ui.mySeat, savedAt: Date.now(),
     });
   }
@@ -781,6 +836,7 @@
       ui.net = null;
       if (ui.mode === 'host') {
         ui.lobby.forEach((s) => { if (s.conn && s.conn.open) s.conn.send({ t: 'ended' }); });
+        if (remoteChan) remoteChan.postMessage({ t: 'rended' });
         setTimeout(() => old.close(), 300);
       } else {
         old.close();
@@ -791,6 +847,142 @@
     ui.guestView = null;
     ui.state = null;
   }
+
+  // ---------- Remote screen (a second tab on the host's computer) ----------
+  // Shows one Remote seat's view, shared in Google Meet. The Remote player calls
+  // out a number; the host clicks it here or types it on the keyboard.
+  function startRemoteScreen(name) {
+    ui.mode = 'remote';
+    ui.remoteName = String(name).slice(0, 14);
+    ui.screen = 'remoteWait';
+    ui.roomCode = '';
+    document.body.classList.add('remote');
+    document.title = `📺 ${ui.remoteName}'s screen · TMNT`;
+    if (!remoteChan) { ui.remoteNote = 'This browser cannot show Remote screens. Try Chrome or Edge.'; return; }
+    ui.remoteNote = 'Looking for the host\'s tab…';
+    const hello = () => remoteChan.postMessage({ t: 'rhello', name: ui.remoteName });
+    hello();
+    // Keep asking until the host's tab answers (it may be reopening).
+    let tries = 0;
+    setInterval(() => {
+      if (ui.roomCode) return;
+      tries++;
+      hello();
+      if (tries === 2) { ui.remoteNote = 'Open this screen from the host\'s tab: the 📺 Open screen button in the room. Keep the host\'s tab open.'; render(); }
+    }, 1500);
+  }
+
+  function remoteReceive(msg) {
+    if (msg.t === 'rended') {
+      ui.roomCode = '';
+      ui.guestView = null;
+      ui.modal = null;
+      ui.screen = 'remoteWait';
+      ui.remoteNote = 'The host closed the room. If they reopen it, this screen picks it up again.';
+      document.title = `📺 ${ui.remoteName}'s screen · TMNT`;
+      return render();
+    }
+    if (msg.name !== ui.remoteName) return;
+    if (msg.t === 'rerror') { ui.error = msg.message; return render(); }
+    if (msg.t === 'rsync') {
+      ui.roomCode = msg.code;
+      ui.mySeat = msg.you;
+      ui.lobby = msg.lobby;
+      ui.settings = msg.settings;
+      ui.guestView = msg.view;
+      ui.remoteNote = '';
+      ui.screen = msg.view ? 'game' : 'remoteWait';
+      if (!msg.view) ui.modal = null;
+      const v = msg.view;
+      const move = v && !v.over && (v.turn === v.you || (v.pending && v.pending.some((pr) => pr.options)));
+      document.title = `${move ? '● ' : ''}📺 ${ui.remoteName}'s screen · TMNT`;
+      return render();
+    }
+  }
+
+  function renderRemoteWait() {
+    const me = ui.lobby[ui.mySeat];
+    const rows = ui.roomCode ? ui.lobby.map((s) => `<div class="lobby-row"><span class="lobby-name">${s.isHost ? '👑' : s.isRemote ? '📺' : '🟢'} ${esc(s.name)}</span>
+      <span style="color:${s.character ? charColor(s.character) : 'inherit'}">${s.character ? esc(CHARS[s.character].name) : '<span class="small">Random</span>'}</span></div>`).join('') : '';
+    app.innerHTML = `
+      <section class="setup lobby remote-wait">
+        <h1 class="logo small-logo">📺 ${esc(ui.remoteName)}'s screen</h1>
+        ${ui.roomCode ? `<p>Room <b>${esc(ui.roomCode)}</b> · ${ui.settings.bosses} Bosses</p>
+          <div class="lobby-list">${rows}</div>
+          <p>Waiting for the host to start the game…</p>
+          ${me && me.character ? `<p>You are <b style="color:${charColor(me.character)}">${esc(CHARS[me.character].name)}</b>.</p>` : ''}` : ''}
+        ${ui.remoteNote ? `<p class="small">${esc(ui.remoteNote)}</p>` : ''}
+        <p class="small">Share this tab in Google Meet. ${esc(ui.remoteName)} calls out a number, and the host clicks it here or types it.</p>
+      </section>`;
+  }
+
+  // Puts a big number on every choice the Remote player can call out.
+  function numberChoices() {
+    ui.numbered = [];
+    const add = (target, holder, inline) => {
+      if (!target) return;
+      const b = document.createElement('span');
+      b.className = inline ? 'num inline' : 'num';
+      b.textContent = ui.numbered.length + 1;
+      ui.numbered.push(target);
+      if (inline) holder.prepend(b); else { holder.classList.add('has-num'); holder.appendChild(b); }
+    };
+    const modalOpen = !modalEl.classList.contains('hidden') && modalEl.innerHTML;
+    if (app.querySelector('.over-layer')) return;
+    const scope = modalOpen ? modalEl : app.querySelector('.prompt-sheet');
+    if (scope) {
+      scope.querySelectorAll('[data-act]').forEach((el) => add(el, el, !el.classList.contains('card')));
+      return;
+    }
+    // Same order as on the Remote screen: hand (shown first there), Boss, Line-Up.
+    app.querySelectorAll('.hand .card').forEach((el) => add(el, el, false));
+    const boss = app.querySelector('[data-act="buyBoss"]');
+    if (boss) add(boss, app.querySelector('.boss-card') || boss, false);
+    app.querySelectorAll('.lineup .slot').forEach((slot) => add(slot.querySelector('button'), slot.querySelector('.card') || slot, false));
+    add(app.querySelector('.you-buttons [data-act="playAll"]'), app.querySelector('.you-buttons [data-act="playAll"]'), true);
+    add(app.querySelector('.phone-bar [data-act="endTurn"]'), app.querySelector('.phone-bar [data-act="endTurn"]'), true);
+  }
+
+  // Typing a number on the keyboard presses that choice.
+  function remoteKey(e) {
+    if (/^[0-9]$/.test(e.key)) {
+      e.preventDefault();
+      ui.typed = (ui.typed + e.key).slice(-2);
+      clearTimeout(ui.typedTimer);
+      const n = +ui.typed;
+      if (n > 0 && n * 10 > ui.numbered.length) return pressNumber();
+      showTyped(ui.typed);
+      ui.typedTimer = setTimeout(pressNumber, 1200);
+      return;
+    }
+    if (e.key === 'Enter' && ui.typed) { e.preventDefault(); pressNumber(); }
+    if (e.key === 'Backspace' && ui.typed) { ui.typed = ui.typed.slice(0, -1); showTyped(ui.typed); }
+  }
+  function pressNumber() {
+    clearTimeout(ui.typedTimer);
+    const n = +ui.typed;
+    ui.typed = '';
+    const el = ui.numbered[n - 1];
+    if (!el || !document.body.contains(el)) return showTyped(`No ${n} on the screen`, true);
+    if (!el.dataset.act || el.disabled || el.classList.contains('off')) return showTyped(`${n} can't be used right now`, true);
+    showTyped('');
+    el.click();
+  }
+  function showTyped(text, isNote) {
+    let box = document.getElementById('typed-box');
+    if (!box) { box = document.createElement('div'); box.id = 'typed-box'; document.body.appendChild(box); }
+    box.textContent = text;
+    box.className = text ? (isNote ? 'note' : '') : 'hidden';
+    clearTimeout(ui.typedBoxTimer);
+    if (isNote) ui.typedBoxTimer = setTimeout(() => { box.className = 'hidden'; }, 1800);
+  }
+
+  if (remoteChan) remoteChan.onmessage = (e) => {
+    const msg = e.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (ui.mode === 'host') hostRemoteMessage(msg);
+    else if (ui.mode === 'remote') remoteReceive(msg);
+  };
 
   // ---------- Lobby ----------
   function renderLobby() {
@@ -809,11 +1001,12 @@
           </select>`
         : `<span style="color:${s.character ? charColor(s.character) : 'inherit'}">${s.character ? esc(CHARS[s.character].name) : '<span class="small">Random</span>'}</span>`;
       return `<div class="lobby-row">
-        <span class="lobby-name">${s.isHost ? '👑' : s.connected ? '🟢' : '📴'} ${esc(s.name)}${i === ui.mySeat ? ' <i class="small">(you)</i>' : ''}</span>
+        <span class="lobby-name">${s.isHost ? '👑' : s.isRemote ? '📺' : s.connected ? '🟢' : '📴'} ${esc(s.name)}${i === ui.mySeat ? ' <i class="small">(you)</i>' : ''}${s.isRemote ? ' <i class="small">(Remote)</i>' : ''}</span>
         ${charCell}
         ${host ? `<span class="lobby-tools">
           <button class="icon-btn" data-act="seatUp" data-p="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">▲</button>
           <button class="icon-btn" data-act="seatDown" data-p="${i}" ${i === list.length - 1 ? 'disabled' : ''} aria-label="Move down">▼</button>
+          ${s.isRemote ? `<button class="icon-btn" data-act="openRemote" data-name="${esc(s.name)}">📺 Open screen</button>` : ''}
           ${s.isHost ? '' : `<button class="icon-btn" data-act="kick" data-p="${i}" aria-label="Remove">✕</button>`}
         </span>` : ''}
       </div>`;
@@ -828,6 +1021,14 @@
         </div>
         <h2>Players (${list.length}/${MAX_SEATS}) <span class="small">in turn order</span></h2>
         <div class="lobby-list">${rows}</div>
+        ${host && list.length < MAX_SEATS ? `
+          <div class="remote-add">
+            <div class="seat">
+              <input id="remoteName" maxlength="14" placeholder="Remote player's name">
+              <button data-act="addRemote">📺 Add Remote seat</button>
+            </div>
+            <p class="small">For someone watching over Google Meet: their seat is played from this computer, in a separate tab you share in Meet.</p>
+          </div>` : ''}
         ${host ? `
           <label>Characters
             <select data-change="charMode">
@@ -858,7 +1059,8 @@
     const gone = lob.map((s, i) => ({ s, i })).filter(({ s, i }) => !s.connected && i !== v.you);
     return `<div class="seatbar">
       <span class="small">Room <b>${esc(ui.roomCode)}</b></span>
-      ${lob.map((s, i) => `<span class="seatbtn static ${s.connected ? '' : 'gone'}" style="--pc:${charColor(v.players[i] ? v.players[i].character : '')}">${s.connected ? '' : '📴 '}${esc(s.name)}</span>`).join('')}
+      ${lob.map((s, i) => `<span class="seatbtn static ${s.connected ? '' : 'gone'}" style="--pc:${charColor(v.players[i] ? v.players[i].character : '')}">${s.connected ? '' : '📴 '}${s.isRemote ? '📺 ' : ''}${esc(s.name)}</span>`).join('')}
+      ${ui.mode === 'host' ? lob.filter((s) => s.isRemote).map((s) => `<button class="icon-btn" data-act="openRemote" data-name="${esc(s.name)}">📺 Open ${esc(s.name)}'s screen</button>`).join('') : ''}
       ${ui.mode === 'host' ? gone.filter(({ i }) => blocking.has(i)).map(({ s, i }) => `
         <span class="gone-note">${esc(s.name)} has lost connection. <button class="icon-btn" data-act="skipSeat" data-p="${i}">Skip for them</button></span>`).join('') : ''}
     </div>`;
@@ -869,9 +1071,11 @@
     const pages = { title: renderTitle, setup: renderSetup, hostStart: renderHostStart, join: () => renderJoin() };
     if (pages[ui.screen]) { modalEl.classList.add('hidden'); return pages[ui.screen](); }
     if (ui.screen === 'joining') return;
+    if (ui.screen === 'remoteWait') { modalEl.classList.add('hidden'); return renderRemoteWait(); }
     if (ui.screen === 'lobby') { renderLobby(); return renderModal(null); }
-    if (ui.mode === 'guest' && !ui.guestView) return;
+    if ((ui.mode === 'guest' || ui.mode === 'remote') && !ui.guestView) return;
     renderGame();
+    if (ui.mode === 'remote') numberChoices();
   }
 
   // ---------- Taps and clicks ----------
@@ -942,6 +1146,12 @@
         return hostTick();
       }
       case 'startOnline': return startOnlineGame();
+      case 'addRemote': {
+        const box = document.getElementById('remoteName');
+        ui.error = addRemoteSeat(box ? box.value.trim() : '');
+        return hostTick();
+      }
+      case 'openRemote': return openRemote(el.dataset.name);
       case 'skipSeat': return hostSkip(+el.dataset.p);
       case 'menu': ui.modal = { type: 'menu' }; return render();
       case 'showLog': ui.modal = { type: 'log' }; return render();
@@ -988,6 +1198,7 @@
   document.addEventListener('keydown', (e) => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.card[data-act]')) { e.preventDefault(); e.target.click(); }
     if (e.key === 'Escape' && ui.modal) { ui.modal = null; render(); }
+    if (ui.mode === 'remote' && !e.target.matches('input, select, textarea')) remoteKey(e);
   });
   modalEl.addEventListener('click', (e) => { if (e.target === modalEl && !(ui.modal && ui.modal.type === 'lost')) { ui.modal = null; render(); } });
 
@@ -1018,6 +1229,8 @@
 
   // Opened from an invite link: go straight to the Join screen.
   if (new URLSearchParams(location.search).get('join')) ui.screen = 'join';
+  // Opened as a Remote screen from the host's lobby.
+  if (new URLSearchParams(location.search).get('remote')) startRemoteScreen(new URLSearchParams(location.search).get('remote'));
 
   render();
 })();

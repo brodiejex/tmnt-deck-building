@@ -32,6 +32,7 @@
 - Numbers, not letters (letters sound alike over a call).
 - Remote seats have no Defense timer; the game waits for the host to click.
 - The Remote tab should be readable on a phone screen over Meet: few cards per row and the Power total always visible.
+- Built in stage 5: the Remote tab is opened from the host's lobby or room bar and talks to the host's tab through a BroadcastChannel (same browser, same computer). The Remote player's hand is shown first and numbered first, then the Boss, the Line-Up and Pizza Party, then Play all and End turn; while a question is open only its choices are numbered. See the Stage 5 results in 01-overview.md.
 
 ## Card images
 - Your PNGs (101 files, already 822 px wide) are saved as JPEGs: full size in `img/cards/` (about 250 KB each, only loaded for the zoom) and 300 px wide in `img/thumbs/` (about 45 KB each, for the board). The originals stay untouched in your Pictures folder. Made by `tools/shrink-images.ps1`.
