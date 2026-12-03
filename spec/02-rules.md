@@ -27,8 +27,8 @@ Every card has: name, type(s), cost, VP, and its text. A card with two types cou
 
 ## 3. A turn
 1. **Start of turn**
-   a. Resolve this player's Duration cards in the Duration area (in the order they choose), then discard them, unless their text keeps them (Bebop/Rocksteady pairs).
-   b. Alopex only: roll a die. On 4–6 she dodges this turn's start-of-turn Boss attack (not First Appearance or Foe attacks).
+   a. Alopex only: roll a die. On 4–6 she dodges this turn's start-of-turn Boss attack (not First Appearance or Foe attacks), gets +1 Power and may destroy a Henchmen. She rolls first so her Signature card knows whether she dodged.
+   b. Resolve this player's Signature cards in the Duration area, then discard them. (Waiting Bebop/Rocksteady cards stay.)
    c. **Boss attack:** the face-up Boss's start-of-turn Attack hits this player. They may avoid it with one Defense card (see §6) or Alopex's dodge. If avoided, it doesn't apply to them **for this whole turn**, including "cost goes up" and "can't be defeated unless" rules. **[decision]**
 2. **Play cards** from hand in any order, each resolved fully when played. You don't have to play every card. Power adds to a running total.
 3. **Buy** (can be mixed with playing): spend Power on Line-Up cards, Pizza Party, or the face-up Boss (if its conditions allow). Bought and gained cards go to your discard pile unless a card says otherwise. Bought cards leave an empty Line-Up space, which is not refilled until the end of the turn. **[A5]**
@@ -80,6 +80,17 @@ Every card has: name, type(s), cost, VP, and its text. A card with two types cou
 - **Leonardo:** once per turn, one Ally (not a Mutanimal) he plays resolves its whole text twice (Power and effect).
 - **Kitsune:** each other player discards their top card and Kitsune's player plays the non-Location ones. Alopex discards 2 instead, and Kitsune's player picks one of those two to play.
 - **Pizza Party** is a Team-Up for every effect.
+
+### Rulings made while building stage 2 (2026-12-02)
+- **Party Animal** doesn't count itself, but a second Party Animal counts for the first (and the other way round).
+- **Bebop/Rocksteady pairs:** a waiting card plus its partner gives +10 in total (5 + 5). If one was played this turn for +3, playing the partner gives it 2 more and the partner +5. Only a card played from your hand can be left waiting.
+- **Reveal Team-Ups** (Donatello/Fugitoid, Leonardo/Jennika, Leonardo/Usagi) can't choose another of those three cards from the revealed cards, because it would reveal the same cards again forever.
+- **Silent Predator:** Foes taken out of the Line-Up go to the bottom of the main deck, then the Line-Up is refilled.
+- **Usagi Yojimbo** and the reveal Team-Ups play the card "not from hand": a Signature card played this way gives its Power only, and Leonardo can't play it twice.
+- **Old Hob's attack** counts as avoided if you defend against it, so his cost doesn't go up that turn.
+- **Rat King:** whoever defeats him turns every Character ability back on straight away.
+- **Hun's First Appearance** picks the 2 cards with the game's own random numbers, so a replayed game is the same.
+- **Ties** in "highest-cost" or "lowest-cost" (Karai, Leatherhead, Super Shredder) are chosen by the player.
 
 ## 10. Destroy, gain, shuffle
 - **Destroy**: to the destroyed pile, out of the game.

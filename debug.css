@@ -46,3 +46,17 @@ select, input { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px
 .cols { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
 @media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
 .setup label { display: block; margin: 6px 0; }
+
+.pending { background: #3a2f0f; border: 2px solid #ffd84a; }
+.question { padding: 6px 0; border-bottom: 1px solid #5a4a1a; }
+.question:last-child { border-bottom: 0; }
+.qtext { margin: 4px 0 8px; font-size: 16px; }
+.qtext small { color: #e8d9a0; }
+button.opt { background: #5a4a1a; }
+button.opt.on { background: #ffd84a; color: #222; }
+.attack-on { color: #ff9b8f; font-weight: bold; }
+.attack-off { color: #8fd49a; }
+.card .attack-on, .card .attack-off { font-size: 12px; }
+.card .attack-on { color: #b3261e; }
+.card .attack-off { color: #2f7a3a; }
+.chip.dark { background: #2a3b30; color: #fff; }

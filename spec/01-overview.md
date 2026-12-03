@@ -88,3 +88,20 @@ Simulated games, with a simple player that plays everything and buys the most ex
 | 6 | Line-Up ran out 100% | 19 | 6.9 |
 
 **What this means:** with more players, the 113-card main deck runs out before the Bosses are beaten, so most games end on the Line-Up rule and Super Shredder is rarely reached. This is with plain Power only. Card effects (drawing, destroying Henchmen) should make decks stronger and beat Bosses faster, while Boss attacks slow players down. We'll re-run this after stage 2. If it still holds, options are fewer Bosses at higher player counts (the short game) or a different end-of-game rule.
+
+## Stage 2 results (2026-12-02)
+Built: `effects.js` (every card, Boss, Defense, Signature and Location effect), a question system in `rules.js` (a card that needs a decision pauses the game until that player answers; Defense questions go to every player at once), and a test table that shows each question in a yellow box and lets you answer for any seat. `tests/tests.html` now has 153 checks, all passing: at least one per card, every Boss attack and First Appearance, every Defense card, every Signature and every Character ability, plus 300 whole simulated games.
+
+Bugs found by the tests and fixed: Party Animal ignored a second Party Animal, and a reveal Team-Up could loop forever by revealing another reveal Team-Up.
+
+Simulated again with the same simple player, now using every card effect, 100 games each:
+
+| Players | 11 Bosses: ended by | Rounds | Bosses beaten (of 11) | 9 Bosses: ended by | 7 Bosses: ended by |
+|---|---|---|---|---|---|
+| 3 | Super Shredder 52%, Line-Up 48% | 29 | 10.3 | Super Shredder 61% | Super Shredder 60% |
+| 4 | Line-Up 65%, Super Shredder 35% | 25 | 10.1 | Super Shredder 44% | Super Shredder 52% |
+| 5 | Line-Up 87%, Super Shredder 13% | 22 | 9.8 | Super Shredder 30% | Super Shredder 32% |
+| 6 | Line-Up 87%, Super Shredder 13% | 19 | 9.7 | Super Shredder 26% | Super Shredder 30% |
+
+**What this means:** card effects made a big difference. At 6 players about 10 of 11 Bosses are beaten now (it was 7 in stage 1), so when the Line-Up runs out it is usually during the last Boss or two, often Super Shredder, who needs 12 Power and a card destroyed. The simple player buys badly (always the most expensive card), so real players should do better. Worth watching when the family plays, but no rule change is needed yet.
+

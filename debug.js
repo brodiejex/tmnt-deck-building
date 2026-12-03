@@ -1,4 +1,4 @@
-// Stage 1 test table: one screen that controls every seat.
+// Test table: one screen that controls every seat (stages 1–2).
 // This is a throwaway screen for trying the rules; the real screens come in stage 3.
 
 (function () {
@@ -7,6 +7,7 @@
   const app = document.getElementById('app');
   let state = null;
   let error = '';
+  let picked = {}; // prompt id → chosen option values, for questions with several answers
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const cardOf = (uid) => CARDS[state.cards[uid]];
@@ -64,7 +65,6 @@
         <div class="name">${esc(c.name)}</div>
         <div class="types">${esc(c.boss ? 'Boss - ' + c.types.join(' - ') : c.types.join(' - '))}</div>
         <div class="text">${esc(c.text)}</div>
-        ${c.effect ? `<div class="todo">Stage 1: gives +${c.power} Power only</div>` : ''}
         <div class="nums"><span>🍕 ${c.vp} VP</span><span>🐢 cost ${c.boss ? TMNT.bossCost(state) : c.cost}</span></div>
         ${extra}${buttons}
       </div>`;
@@ -77,14 +77,19 @@
     const pl = s.players[p];
     const avail = TMNT.available(s);
     const over = s.over;
+    const waiting = !!s.pending;
     const btn = (label, action, data, enabled = true) =>
-      `<button data-action="${action}" ${data ? `data-uid="${data}"` : ''} ${enabled && !over ? '' : 'disabled'}>${label}</button>`;
+      `<button data-action="${action}" ${data ? `data-uid="${data}"` : ''} ${enabled && !over && !waiting ? '' : 'disabled'}>${label}</button>`;
 
+    const block = s.activeBoss ? TMNT.bossBlock(s) : null;
+    const bossNotes = s.activeBoss ? `
+      <div class="${s.turnInfo.attackOn ? 'attack-on' : 'attack-off'}">${s.turnInfo.attackOn ? 'Attack is on this turn' : 'Attack avoided or not active this turn'}</div>
+      ${block ? `<div class="attack-on">${esc(block)}</div>` : ''}` : '';
     const boss = s.activeBoss
-      ? cardTile(s.activeBoss, btn(`Defeat (${TMNT.bossCost(s)})`, 'buyBoss', '', avail >= TMNT.bossCost(s)))
+      ? cardTile(s.activeBoss, btn(`Defeat (${TMNT.bossCost(s)})`, 'buyBoss', '', !block && TMNT.powerForBoss(s) >= TMNT.bossCost(s)), bossNotes)
       : `<p>No Boss right now. The next one appears at the end of this turn.</p>`;
 
-    const locations = pl.inPlay.filter((u) => cardOf(u).types.includes('Location'));
+    const locations = [...pl.inPlay, ...pl.played].filter((u) => cardOf(u).types.includes('Location'));
     const tokenInputs = locations.length
       ? `<div>Put leftover Power on Locations: ${locations.map((u) => `${esc(cardOf(u).name)} <input type="number" min="0" value="0" data-token="${u}" style="width:4em">`).join(' ')}</div>`
       : '';
@@ -94,12 +99,14 @@
     app.innerHTML = `
       ${over ? renderGameOver() : ''}
       ${error ? `<p class="error">${esc(error)}</p>` : ''}
+      ${waiting && !over ? renderPending() : ''}
       <section class="status">
         <span class="who" style="color:${CHARS[pl.character].color}">${esc(pl.name)} (${esc(CHARS[pl.character].name)})</span>
         <span>Round ${s.turnNumber}</span>
         <span>Power: <span class="power">${avail}</span> <small>(${s.power} made, ${s.spent} spent)</small></span>
         <span>Main deck: ${s.mainDeck.length}</span>
         <span>Bosses left after this one: ${s.bossStack.length}</span>
+        ${Object.keys(s.abilitiesOff).length ? `<span class="attack-on">Abilities off (The Rat King): ${Object.keys(s.abilitiesOff).map((i) => esc(s.players[i].name)).join(', ')}</span>` : ''}
       </section>
 
       <div class="cols">
@@ -118,9 +125,11 @@
       <section>
         <h2>${esc(pl.name)}'s hand</h2>
         <div class="row">${pl.hand.map((u) => cardTile(u, btn('Play', 'play', u))).join('') || '<p>No cards in hand.</p>'}</div>
-        <p>${btn('Play all Power cards', 'playAll')} ${btn('Play whole hand', 'playHand')}</p>
+        <p>${btn('Play all Power cards', 'playAll', '', pl.hand.length > 0)} ${btn('Play whole hand', 'playHand', '', pl.hand.length > 0)}</p>
         <h2>Played this turn</h2>
         <div class="row">${pl.played.map((u) => cardTile(u)).join('') || '<p>Nothing yet.</p>'}</div>
+        ${pl.duration.length ? `<h2>Waiting in play (Duration)</h2><div class="row">${pl.duration.map((u) => cardTile(u)).join('')}</div>` : ''}
+        ${pl.inPlay.length ? `<h2>Staying in play</h2><div class="row">${pl.inPlay.map((u) => cardTile(u, '', pl.tokens[u] ? `<div class="chip dark">${pl.tokens[u]} tokens</div>` : (u in pl.taser ? `<div class="chip dark">Taser turned ${pl.taser[u]}/4</div>` : ''))).join('')}</div>` : ''}
         ${tokenInputs}
         <p>${btn('End turn', 'endTurn')}</p>
       </section>
@@ -129,13 +138,13 @@
         <section>
           <h2>Players</h2>
           <table class="players">
-            <tr><th>Player</th><th>Deck</th><th>Hand</th><th>Discard</th><th>Bosses</th><th>VP now</th><th>Locations</th></tr>
+            <tr><th>Player</th><th>Deck</th><th>Hand</th><th>Discard</th><th>Bosses</th><th>VP now</th><th>In play</th></tr>
             ${s.players.map((x, i) => `
               <tr class="${i === p ? 'active' : ''}">
                 <td style="color:${CHARS[x.character].color}"><b>${esc(x.name)}</b><br><small>${esc(CHARS[x.character].name)}</small></td>
                 <td>${x.deck.length}</td><td>${x.hand.length}</td><td>${x.discard.length}</td>
                 <td>${scores[i].bosses}</td><td>${scores[i].vp}</td>
-                <td>${x.inPlay.map((u) => `<span class="chip">${esc(cardOf(u).name)}${x.tokens[u] ? ` · ${x.tokens[u]} tokens` : ''}</span>`).join('') || '—'}</td>
+                <td>${[...x.inPlay, ...x.duration].map((u) => `<span class="chip">${esc(cardOf(u).name)}${x.tokens[u] ? ` · ${x.tokens[u]} tokens` : ''}${u in x.taser ? ` · ${x.taser[u]}/4` : ''}</span>`).join('') || '—'}</td>
               </tr>`).join('')}
           </table>
         </section>
@@ -144,6 +153,26 @@
           <div class="log">${s.log.slice().reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div>
         </section>
       </div>`;
+  }
+
+  // Questions the game is waiting on. Every seat answers on this one screen.
+  function renderPending() {
+    const pend = state.pending;
+    const open = pend.prompts.filter((pr) => !(pr.id in pend.answers));
+    return `<section class="pending">${open.map((pr) => {
+      const x = state.players[pr.player];
+      const one = pr.min === 1 && pr.max === 1;
+      const sel = picked[pr.id] || [];
+      const hint = one ? 'Click one.' : `Choose ${pr.min === pr.max ? pr.min : `${pr.min}–${pr.max}`}, then confirm.`;
+      return `
+        <div class="question">
+          <div><b style="color:${CHARS[x.character].color}">${esc(x.name)}</b>${pr.source ? ` · <i>${esc(pr.source)}</i>` : ''}</div>
+          <div class="qtext">${esc(pr.text)} <small>${hint}</small></div>
+          <div class="row">${pr.options.map((o, i) => `<button class="opt ${sel.includes(o.value) ? 'on' : ''}" data-action="${one ? 'answer' : 'toggle'}" data-prompt="${pr.id}" data-opt="${i}"
+            ${o.cardId ? `title="${esc(CARDS[o.cardId].text)}"` : ''}>${esc(o.label)}</button>`).join('')}</div>
+          ${one ? '' : `<p><button data-action="confirm" data-prompt="${pr.id}" ${sel.length >= pr.min && sel.length <= pr.max ? '' : 'disabled'}>Confirm${sel.length ? ` (${sel.length})` : ''}</button></p>`}
+        </div>`;
+    }).join('')}</section>`;
   }
 
   function renderGameOver() {
@@ -173,9 +202,25 @@
     const p = state.turn;
     try {
       error = '';
-      if (a === 'play') TMNT.playCard(state, p, uid);
+      if (a === 'answer' || a === 'toggle' || a === 'confirm') {
+        const pr = state.pending.prompts[+b.dataset.prompt];
+        if (a === 'answer') TMNT.choose(state, pr.player, [pr.options[+b.dataset.opt].value]);
+        if (a === 'toggle') {
+          const v = pr.options[+b.dataset.opt].value;
+          const sel = picked[pr.id] || [];
+          picked[pr.id] = sel.includes(v) ? sel.filter((y) => y !== v) : [...sel, v];
+        }
+        if (a === 'confirm') TMNT.choose(state, pr.player, picked[pr.id] || []);
+        if (a !== 'toggle') picked = {};
+      }
+      else if (a === 'play') TMNT.playCard(state, p, uid);
       else if (a === 'playAll') TMNT.playAllBasic(state, p);
-      else if (a === 'playHand') for (const u of [...state.players[p].hand]) TMNT.playCard(state, p, u);
+      else if (a === 'playHand') {
+        for (const u of [...state.players[p].hand]) {
+          if (state.pending || state.over) break;
+          if (state.players[p].hand.includes(u)) TMNT.playCard(state, p, u);
+        }
+      }
       else if (a === 'buyLineup') TMNT.buyCard(state, p, 'lineup', uid);
       else if (a === 'buyPizza') TMNT.buyCard(state, p, 'pizza');
       else if (a === 'buyBoss') TMNT.buyCard(state, p, 'boss');
