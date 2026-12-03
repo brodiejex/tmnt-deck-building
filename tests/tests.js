@@ -827,7 +827,7 @@
     pick(s, 'discard');
     eq(zone(s, 0, 'hand'), ['tatsu']);
     eq(zone(s, 0, 'discard'), ['koya']);
-    eq(s.cards[s.destroyed[s.destroyed.length - 1]], 'henchmen');
+    eq(s.cards[s.henchmen[s.henchmen.length - 1]], 'henchmen', 'the destroyed Henchmen went back to the Henchmen pile');
   });
   test("Kitsune: others discard their top card and you play the non-Locations", () => {
     const s = table();
@@ -1140,13 +1140,13 @@
   });
 
   // ----- Bosses you own -----
-  test('Hun: +3, +1 per player with a Henchmen in hand', () => {
+  test('Hun: +3, +1 per OTHER player with a Henchmen in hand', () => {
     const s = table();
     put(s, P(s, 0).hand, ['hun', 'henchmen']);
     put(s, P(s, 1).hand, ['henchmen']);
     put(s, P(s, 2).hand, ['ninja-strike']);
     play(s, 'hun');
-    eq(s.power, 5);
+    eq(s.power, 4, "the player's own Henchmen doesn't count");
   });
   test('Karai: draw 2, +1 per Henchmen played this turn', () => {
     const s = table();
@@ -1488,6 +1488,18 @@
     eq(s.lineUp.length, 6);
     eq(zone(s, 1, 'hand'), ['splinter']);
   });
+  test("Shredder appears: Boss cards in hand can't be added to the Line-Up", () => {
+    const s = table();
+    put(s, P(s, 1).hand, ['hun', 'splinter']);
+    put(s, P(s, 2).hand, ['hun', 'koya']);
+    appear(s, 'shredder');
+    pick(s, 'none', 1);
+    for (const pr of s.pending ? s.pending.prompts : []) eq(pr.options.some((o) => o.cardId === 'hun'), false, 'Hun is not offered');
+    pick(s, 'koya', 2);
+    settle(s);
+    eq(zone(s, 1, 'hand').sort(), ['hun', 'splinter']);
+    eq(zone(s, 2, 'hand'), ['hun']);
+  });
   test('Krang appears: lose a Location, or discard 2 cards', () => {
     const s = table();
     put(s, P(s, 1).inPlay, ['sewer-lair']);
@@ -1751,6 +1763,99 @@
       return;
     }
     throw new Error('Alopex never dodged');
+  });
+  // ----- Changes from the first family test -----
+  test('Destroyed Henchmen go back to the Henchmen pile, not the destroyed pile', () => {
+    const s = table();
+    put(s, P(s, 0).hand, ['herman', 'henchmen']);
+    const before = s.henchmen.length;
+    const destroyedBefore = s.destroyed.length;
+    play(s, 'herman');
+    pick(s, 'henchmen');
+    eq(s.henchmen.length, before + 1);
+    eq(s.destroyed.length, destroyedBefore);
+    checkConservation(s);
+  });
+  test('Undo: a card that shows nothing new can be taken back, Power and all', () => {
+    const s = table();
+    put(s, P(s, 0).hand, ['koya', 'ninja-strike']);
+    put(s, P(s, 1).hand, []); put(s, P(s, 2).hand, []);
+    const uid = P(s, 0).hand.find((u) => s.cards[u] === 'ninja-strike');
+    TMNT.applyAction(s, 0, { type: 'play', uid });
+    eq(s.power, 1);
+    eq(TMNT.canUndo(s, 0), true);
+    eq(TMNT.canUndo(s, 1), false, 'only the player on turn can undo');
+    TMNT.applyAction(s, 0, { type: 'undo' });
+    eq(s.power, 0);
+    eq(zone(s, 0, 'hand').sort(), ['koya', 'ninja-strike']);
+    eq(TMNT.canUndo(s, 0), false);
+  });
+  test('Undo: a buy can be taken back; a card that draws cannot', () => {
+    const s = table();
+    put(s, P(s, 0).hand, ['vernon-fenwick', 'ninja-strike']);
+    put(s, P(s, 0).deck, ['koya', 'koya']);
+    s.power = 5;
+    const top = s.pizza[s.pizza.length - 1];
+    TMNT.applyAction(s, 0, { type: 'buy', from: 'pizza' });
+    eq(P(s, 0).discard.includes(top), true);
+    TMNT.applyAction(s, 0, { type: 'undo' });
+    eq(s.pizza[s.pizza.length - 1], top);
+    eq(s.spent, 0);
+    const v = P(s, 0).hand.find((u) => s.cards[u] === 'vernon-fenwick');
+    TMNT.applyAction(s, 0, { type: 'play', uid: v });
+    eq(TMNT.canUndo(s, 0), false, 'Vernon drew a card');
+    throws(() => TMNT.applyAction(s, 0, { type: 'undo' }));
+  });
+  test('Undo: a card waiting on your own choice can be cancelled', () => {
+    const s = table();
+    put(s, P(s, 0).hand, ['herman', 'henchmen']);
+    const h = P(s, 0).hand.find((u) => s.cards[u] === 'herman');
+    TMNT.applyAction(s, 0, { type: 'play', uid: h });
+    eq(!!s.pending, true);
+    TMNT.applyAction(s, 0, { type: 'undo' });
+    eq(s.pending, null);
+    eq(zone(s, 0, 'hand').sort(), ['henchmen', 'herman']);
+    TMNT.applyAction(s, 0, { type: 'play', uid: h });
+    pick(s, 'henchmen');
+    eq(zone(s, 0, 'hand'), []);
+  });
+  test('Undo: an attack that asks other players cannot be taken back', () => {
+    const s = table();
+    put(s, P(s, 0).hand, ['koya']);
+    put(s, P(s, 1).hand, ['smoke-bombs']); put(s, P(s, 2).hand, []);
+    TMNT.applyAction(s, 0, { type: 'play', uid: P(s, 0).hand[0] });
+    eq(TMNT.canUndo(s, 0), false);
+  });
+  test('Power breakdown lists where the Power came from and what was spent', () => {
+    const s = table();
+    put(s, P(s, 0).hand, ['ninja-strike', 'ninja-strike', 'tatsu', 'henchmen']);
+    for (const id of ['ninja-strike', 'ninja-strike', 'tatsu', 'henchmen']) play(s, id);
+    const v = TMNT.viewFor(s, 0);
+    eq(v.powerParts.reduce((a, x) => a + x.n, 0), s.power, 'the parts add up');
+    eq(v.powerParts.some((x) => x.label === 'Henchmen bonus'), true);
+    TMNT.buyCard(s, 0, 'pizza');
+    eq(TMNT.viewFor(s, 0).spentParts, [{ label: 'Bought Pizza Party', n: 3 }]);
+  });
+  test('Boss attack pop-up: a real Attack is reported; a rule-only Boss is not', () => {
+    const s = table();
+    put(s, P(s, 0).hand, ['ninja-strike']);
+    put(s, P(s, 0).discard, []);
+    startWith(s, 'hun');
+    const r = TMNT.viewFor(s, 0).attackReport;
+    eq(r.bossId, 'hun');
+    eq(r.lines.some((l) => /gained a Henchmen/.test(l)), true);
+    eq(TMNT.viewFor(s, 1).attackReport, null, 'only the player on turn sees it');
+    const s2 = table();
+    put(s2, P(s2, 0).hand, ['ninja-strike']);
+    startWith(s2, 'krang');
+    eq(TMNT.viewFor(s2, 0).attackReport, null);
+  });
+  test('Super Shredder: Play all basic cards keeps cards costing 2+ in hand', () => {
+    const s = table();
+    put(s, P(s, 0).hand, ['ninja-strike', 'turtle-power']);
+    startWith(s, 'super-shredder');
+    TMNT.playAllBasic(s, 0);
+    eq(zone(s, 0, 'hand'), ['turtle-power']);
   });
   test("The Rat King's First Appearance turns Leonardo's ability off", () => {
     const s = table({ chars: ['leonardo', 'april', 'casey'], abilities: true });

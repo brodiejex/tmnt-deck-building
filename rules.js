@@ -24,7 +24,13 @@
 
   // ---------- Random numbers (seeded, so games and tests can be replayed) ----------
 
+  // Undo: snapshots of the game taken before each of the current player's moves.
+  // Anything that shows new information (drawing, revealing, shuffling, rolling,
+  // asking another player) clears them, so that move can't be taken back.
+  function seen(s) { if (s._undo) s._undo.length = 0; }
+
   function nextRandom(state) {
+    seen(state);
     state.seed = (state.seed + 0x6D2B79F5) | 0; // mulberry32
     let t = state.seed;
     t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -97,8 +103,14 @@
 
   function destroyCard(s, uid) {
     const owner = removeCard(s, uid);
-    s.destroyed.push(uid);
-    log(s, `${cardOf(s, uid).name} was destroyed.`);
+    if (s.cards[uid] === 'henchmen') {
+      // Destroyed Henchmen go back to the Henchmen pile.
+      s.henchmen.push(uid);
+      log(s, 'A Henchmen was destroyed and went back to the Henchmen pile.');
+    } else {
+      s.destroyed.push(uid);
+      log(s, `${cardOf(s, uid).name} was destroyed.`);
+    }
     // Casey Jones: draw an extra card at the end of the turn for each Henchmen destroyed.
     if (s.cards[uid] === 'henchmen' && owner === s.turn && isChar(s, owner, 'casey') && s.turnInfo) s.turnInfo.extraDraws++;
   }
@@ -107,6 +119,7 @@
   function ensureDeck(s, q) {
     const pl = s.players[q];
     if (pl.deck.length === 0 && pl.discard.length > 0) {
+      seen(s);
       pl.deck = shuffleInPlace(s, pl.discard);
       pl.discard = [];
     }
@@ -120,6 +133,7 @@
       s.players[q].hand.push(s.players[q].deck.shift());
       drawn++;
     }
+    if (drawn) seen(s);
     return drawn;
   }
 
@@ -135,6 +149,7 @@
   function refillLineUp(s) {
     while (s.lineUp.length < LINE_UP_SIZE) {
       if (s.mainDeck.length === 0) return false;
+      seen(s);
       s.lineUp.push(s.mainDeck.shift());
     }
     return true;
@@ -184,6 +199,9 @@
       perHenchman: 0,      // +1 Power per Henchmen played from now on (Tatsu, Karai, Shredder)
       machineBonus: 0,     // Evil Metalhead (owned): +1 Power per Machine played
       metalheadPaid: false,
+      powerParts: [],      // { label, n } for every bit of Power made this turn
+      spentParts: [],      // { label, n } for every bit of Power spent this turn
+      attackReport: null,  // what the Boss's start-of-turn Attack did (shown in a pop-up)
       flags: {},
     };
   }
@@ -285,6 +303,7 @@
       const q = r.value;
       if (!q || !q.prompts || q.prompts.length === 0) { input = q && q.multi ? {} : []; continue; }
       q.prompts.forEach((pr, i) => { pr.id = i; });
+      if (q.prompts.some((pr) => pr.player !== s.turn)) seen(s);
       s.pending = { prompts: q.prompts, answers: {}, multi: !!q.multi };
       return;
     }
@@ -332,11 +351,17 @@
       cost: (u) => cardOf(s, u).cost,
       available: () => available(s),
 
-      power(n) {
+      power(n, label) {
         if (!n) return;
         s.power += n;
         x.gave += n;
+        if (p === s.turn) s.turnInfo.powerParts.push({ label: label || (x.card ? x.card.name : 'Power'), n });
       },
+      spend(n, label) {
+        s.spent += n;
+        s.turnInfo.spentParts.push({ label, n });
+      },
+      seen: () => seen(s),
 
       // Draw because a card says so (April's bonus applies to the first one each turn).
       *draw(n) {
@@ -376,6 +401,7 @@
 
       revealTop(q = p) {
         if (!ensureDeck(s, q)) return null;
+        seen(s);
         const u = s.players[q].deck[0];
         log(s, `${s.players[q].name} revealed ${cardOf(s, u).name}.`);
         return u;
@@ -387,6 +413,7 @@
           if (!ensureDeck(s, q)) break;
           out.push(s.players[q].deck.shift());
         }
+        if (out.length) seen(s);
         return out;
       },
       putOnTop(uids, q = p) { s.players[q].deck.unshift(...uids); },
@@ -427,7 +454,7 @@
       *playBossText(bossUid) {
         const b = cardOf(s, bossUid);
         const bx = makeCtx(s, p, bossUid, { borrowed: true });
-        if (!FX().NO_BASE.has(b.id)) bx.power(b.power);
+        if (!FX().NO_BASE.has(b.id)) bx.power(b.power, `${b.name} (Monkey Brains)`);
         const fn = FX().PLAY[b.id];
         if (fn) yield* fn(bx);
       },
@@ -547,6 +574,7 @@
           if (pl.taser[tz] >= 4) {
             pl.taser[tz] = 0;
             s.power += 4;
+            t.powerParts.push({ label: 'Taser Weapons (upright again)', n: 4 });
             log(s, `Taser Weapons is upright again: +4 Power.`);
           }
         }
@@ -639,19 +667,20 @@
     const isH = card.id === 'henchmen';
 
     if (hasType(card, 'Machine')) {
-      if (isChar(s, p, 'donatello')) x.power(1);
-      x.power(t.machineBonus);
+      if (isChar(s, p, 'donatello')) x.power(1, 'Donatello: Machine bonus');
+      x.power(t.machineBonus, 'Evil Metalhead: Machine bonus');
     }
-    if (isH) x.power(t.perHenchman + t.pend.koya);
+    if (isH) x.power(t.perHenchman, 'Henchmen bonus');
+    if (isH) x.power(t.pend.koya, 'Koya: Henchmen bonus');
     if (isH) t.pend.koya = 0;
     // Party Animal played before any Ally or Team-Up: the next one (not itself) gives it +2.
     const owed = t.pend.partyAnimal.filter((u) => u !== uid);
     if ((hasType(card, 'Ally') || hasType(card, 'Team-Up')) && owed.length) {
-      x.power(2 * owed.length);
+      x.power(2 * owed.length, 'Party Animal bonus');
       t.pend.partyAnimal = t.pend.partyAnimal.filter((u) => u === uid);
     }
-    if (card.id === 'tokka' && t.pend.rahzar) { x.power(t.pend.rahzar); t.pend.rahzar = 0; }
-    if (card.id === 'rahzar' && t.pend.tokka) { x.power(t.pend.tokka); t.pend.tokka = 0; }
+    if (card.id === 'tokka' && t.pend.rahzar) { x.power(t.pend.rahzar, 'Rahzar bonus'); t.pend.rahzar = 0; }
+    if (card.id === 'rahzar' && t.pend.tokka) { x.power(t.pend.tokka, 'Tokka bonus'); t.pend.tokka = 0; }
 
     // Karai's attack: playing an Ally gains you a Henchmen.
     if (hasType(card, 'Ally') && attackActive(s, 'karai')) gainHenchman(s, p, 'discard');
@@ -663,19 +692,19 @@
       if (!m || loc === uid || !m(card)) continue;
       if (playedCount(s, (c) => m(c)) !== 1) continue;
       yield* x.draw(1);
-      if ((pl.tokens[loc] || 0) >= TOKENS_FOR_SECONDARY) x.power(2);
+      if ((pl.tokens[loc] || 0) >= TOKENS_FOR_SECONDARY) x.power(2, `${cardOf(s, loc).name}: token bonus`);
     }
 
     // Michelangelo: two Team-Ups in a turn → +2 Power (once).
     if (isChar(s, p, 'michelangelo') && !t.flags.mikeyBonus && playedCount(s, (c) => hasType(c, 'Team-Up')) >= 2) {
       t.flags.mikeyBonus = true;
-      x.power(2);
+      x.power(2, 'Michelangelo: Party Starter');
       log(s, 'Party Starter: +2 Power.');
     }
     // Jennika: three cards of different types costing 1+ → +3 Power (once).
     if (isChar(s, p, 'jennika') && !t.flags.jenBonus && combatFlowCount(s) >= 3) {
       t.flags.jenBonus = true;
-      x.power(3);
+      x.power(3, 'Jennika: Combat Flow');
       log(s, 'Combat Flow: +3 Power.');
     }
     // Casey: 2+ Henchmen and a 2+ cost card played → may destroy a played Henchmen for +1 Power (once).
@@ -684,7 +713,7 @@
       const hs = pl.played.filter((u) => s.cards[u] === 'henchmen');
       if (hs.length && (yield* x.yesNo('Vigilante Smash: destroy one of your played Henchmen for +1 Power?'))) {
         destroyCard(s, hs[0]);
-        x.power(1);
+        x.power(1, 'Casey Jones: Vigilante Smash');
       }
     }
     // Master of Machines + Metalhead.
@@ -727,7 +756,7 @@
       t.dodged = roll >= 4 && !!s.activeBoss;
       log(s, `Alopex rolled a ${roll}${t.dodged ? ' and dodges the Boss attack!' : '.'}`);
       if (t.dodged) {
-        x.power(1);
+        x.power(1, 'Alopex: dodged the Boss');
         const hs = x.henchmenIn(['hand', 'discard']);
         const u = yield* x.pickOne('Shadow Strike: destroy a Henchmen? (optional)', hs, true);
         if (u) destroyCard(s, u);
@@ -747,14 +776,27 @@
     // The Boss's start-of-turn attack.
     if (s.activeBoss) {
       const bossId = s.cards[s.activeBoss];
+      const atk = FX().BOSS[bossId] && FX().BOSS[bossId].attack;
+      const logFrom = s.log.length;
       let avoided = t.dodged;
       if (!avoided) {
         const d = yield* askDefense(s, [p], `${cardOf(s, s.activeBoss).name} attacks at the start of your turn`, { sourceId: bossId });
         avoided = d.has(p);
       }
       t.attackOn = !avoided;
-      const atk = FX().BOSS[bossId] && FX().BOSS[bossId].attack;
       if (!avoided && atk) yield* atk(x);
+      if (s.over) return;
+      // Bosses with a real start-of-turn Attack (not just a rule about defeating
+      // them) get a pop-up telling the player what happened.
+      if (atk) {
+        t.attackReport = {
+          bossId,
+          text: FX().BOSS[bossId].attackText || '',
+          dodged: !!t.dodged,
+          avoided: !!avoided,
+          lines: s.log.slice(logFrom),
+        };
+      }
     }
   }
 
@@ -842,10 +884,17 @@
     runFlow(s, playFromHand(s, p, uid));
   }
 
+  // Cards in hand that only give Power and have no other effect. While Super
+  // Shredder's Attack is on, cards costing 2+ stay in hand (one is needed to defeat him).
+  function basicCards(s, p) {
+    const keep = attackActive(s, 'super-shredder');
+    return s.players[p].hand.filter((u) => { const c = cardOf(s, u); return !c.effect && c.power > 0 && !(keep && c.cost >= 2); });
+  }
+
   // Plays every card in hand that only gives Power and has no other effect.
   function playAllBasic(s, p) {
     requireTurn(s, p);
-    const basics = s.players[p].hand.filter((u) => { const c = cardOf(s, u); return !c.effect && c.power > 0; });
+    const basics = basicCards(s, p);
     runFlow(s, (function* () {
       for (const u of basics) {
         if (!s.players[p].hand.includes(u)) continue;
@@ -888,10 +937,11 @@
       const pl = s.players[p];
       if (from === 'boss' && attackActive(s, 'super-shredder')) {
         const x = makeCtx(s, p, uid, {});
-        const u = yield* x.pickOne('Super Shredder: choose a card costing 2 or more from your hand to destroy.', pl.hand.filter((h) => cardOf(s, h).cost >= 2));
+        const u = yield* x.pickOne('Super Shredder: choose a card costing 2 or more from your hand to destroy, to defeat him.', pl.hand.filter((h) => cardOf(s, h).cost >= 2));
         destroyCard(s, u);
       }
       s.spent += cost;
+      s.turnInfo.spentParts.push({ label: from === 'boss' ? `Defeated ${card.name}` : `Bought ${card.name}`, n: cost });
       if (from === 'boss') {
         s.bossDefeatedThisTurn = true;
         log(s, `${pl.name} defeated ${card.name}!`);
@@ -917,6 +967,7 @@
       toTokens += n;
     }
     if (toTokens > available(s)) throw new Error('Not enough leftover Power for those tokens.');
+    seen(s);
     runFlow(s, endTurnFlow(s, p, tokens));
   }
 
@@ -970,6 +1021,12 @@
       bossBlock: s.activeBoss ? bossBlock(s) : null,
       bossesLeft: s.bossStack.length,
       attackOn: s.turnInfo.attackOn,
+      attackReport: p === s.turn ? s.turnInfo.attackReport : null,
+      powerParts: s.turnInfo.powerParts,
+      spentParts: s.turnInfo.spentParts,
+      raphBonus: raphBonus(s),
+      canUndo: canUndo(s, p),
+      basicCount: basicCards(s, p).length,
       destroyed: s.destroyed.map(card),
       abilitiesOff: { ...s.abilitiesOff },
       players: s.players.map((pl, i) => ({
@@ -997,15 +1054,39 @@
     };
   }
 
+  // ---------- Undo ----------
+  function canUndo(s, p) {
+    return !s.over && p === s.turn && !!(s._undo && s._undo.length);
+  }
+
+  // Runs a move, keeping a copy of the game from before it so it can be undone.
+  function withUndo(s, fn) {
+    if (!s._undo) Object.defineProperty(s, '_undo', { value: [], writable: true, configurable: true, enumerable: false });
+    s._undo.push(JSON.stringify(s));
+    if (s._undo.length > 30) s._undo.shift();
+    const mark = s._undo.length;
+    try { return fn(); } catch (e) { if (s._undo.length === mark) s._undo.pop(); throw e; }
+  }
+
+  function undo(s, p) {
+    if (!canUndo(s, p)) throw new Error("That can't be undone now (it showed something new).");
+    const snap = JSON.parse(s._undo.pop());
+    for (const k of Object.keys(s)) delete s[k];
+    Object.assign(s, snap);
+    setFlow(s, null);
+    log(s, `${s.players[p].name} took back their last move.`);
+  }
+
   // ---------- One entry point for moves ----------
   // { type: 'play', uid } | { type: 'playAll' } | { type: 'buy', from, uid }
   // | { type: 'endTurn', tokens } | { type: 'choose', value }
   function applyAction(s, p, action) {
     if (!action) throw new Error('Missing action.');
     if (action.type === 'choose') return choose(s, p, action.value);
-    if (action.type === 'play') return playCard(s, p, action.uid);
-    if (action.type === 'playAll') return playAllBasic(s, p);
-    if (action.type === 'buy') return buyCard(s, p, action.from, action.uid);
+    if (action.type === 'undo') return undo(s, p);
+    if (action.type === 'play') return withUndo(s, () => playCard(s, p, action.uid));
+    if (action.type === 'playAll') return withUndo(s, () => playAllBasic(s, p));
+    if (action.type === 'buy') return withUndo(s, () => buyCard(s, p, action.from, action.uid));
     if (action.type === 'endTurn') return endTurn(s, p, action.tokens || {});
     throw new Error('Unknown action.');
   }
@@ -1015,7 +1096,7 @@
     CARDS, CHARS,
     createGame, buildBossOrder, cardOf, hasType, available, bossCost, bossBlock, powerForBoss, attackActive,
     drawCards, refillLineUp, playCard, playAllBasic, buyCard, endTurn, choose,
-    scorePlayer, ownedCards, viewFor, applyAction, nextRandom, makeCard, newTurnInfo, combatFlowCount,
+    scorePlayer, ownedCards, viewFor, applyAction, nextRandom, makeCard, newTurnInfo, combatFlowCount, canUndo, undo,
     runStartOfTurn: (s) => runFlow(s, startTurn(s)),
   };
 

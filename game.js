@@ -37,6 +37,8 @@
     remoteNote: '',       // remote tab: message shown while waiting
     numbered: [],         // remote tab: what each number does, in order
     typed: '',            // remote tab: digits typed so far
+    attackSeen: new Set(), // Boss attack pop-ups already shown (one per turn)
+    powerOpen: false,     // which Power breakdown is open ('box' | 'bar'), or false
   };
   // Remote screens on this computer talk to the host's tab through this.
   const remoteChan = 'BroadcastChannel' in window ? new BroadcastChannel('tmntdb-remote') : null;
@@ -64,6 +66,7 @@
   }
 
   function act(action) {
+    if (action.type === 'endTurn') ui.powerOpen = false;
     ui.picked = [];
     ui.pickedFor = null;
     ui.error = '';
@@ -222,6 +225,7 @@
         <div class="boss-info">
           <div class="attack ${v.attackOn ? 'on' : ''}">${v.attackOn ? '⚔ Attack is on' : '🛡 No attack this turn'}</div>
           ${v.bossBlock ? `<div class="block">${esc(v.bossBlock)}</div>` : ''}
+          ${!v.bossBlock && v.attackOn && v.activeBoss.id === 'super-shredder' ? '<div class="small hint">To defeat him you also destroy a card costing 2+ from your hand, so keep one there.</div>' : ''}
           <button class="primary" data-act="buyBoss" ${can ? '' : 'disabled'}>Defeat · ${cost}</button>
           <div class="small">${v.bossesLeft} more Boss${v.bossesLeft === 1 ? '' : 'es'} after this</div>
         </div>`;
@@ -301,13 +305,15 @@
             <section class="panel you" style="--pc:${charColor(you.character)}">
               <div class="you-head">
                 ${card(charCardId(you.character), { cls: 'char-card' })}
-                <div class="power-box">
-                  <div class="power-label">Power</div>
+                <div class="power-box ${myTurn ? 'has-pop' : ''} ${myTurn && ui.powerOpen === 'box' ? 'open' : ''}" ${myTurn ? 'data-power="box" tabindex="0"' : ''}>
+                  <div class="power-label">Power${myTurn ? ' <span class="info">ⓘ</span>' : ''}</div>
                   <div class="power">${myTurn ? avail : '–'}</div>
-                  ${myTurn && v.spent ? `<div class="small">${v.power} made · ${v.spent} spent</div>` : ''}
+                  ${myTurn && v.spent ? `<div class="small">${v.power + (v.raphBonus || 0)} made · ${v.spent} spent</div>` : ''}
+                  ${myTurn ? powerBreakdown(v, 'down') : ''}
                 </div>
                 <div class="you-buttons">
-                  <button data-act="playAll" ${canAct && you.hand.some((c) => !CARDS[c.id].effect && CARDS[c.id].power > 0) ? '' : 'disabled'}>Play all basic cards</button>
+                  ${myTurn && v.canUndo ? `<button data-act="undo">↶ Undo</button>` : ''}
+                  <button data-act="playAll" ${canAct && v.basicCount ? '' : 'disabled'}>Play all basic cards</button>
                   <button class="primary" data-act="endTurn" ${canAct ? '' : 'disabled'}>End turn</button>
                 </div>
               </div>
@@ -324,12 +330,46 @@
         </div>
       </div>
       ${(myTurn || ui.mode === 'remote') && !myPrompt && !v.over ? `<div class="phone-bar" style="--pc:${charColor(you.character)}">
-        <span class="power-label">Power</span><span class="power">${myTurn ? avail : '–'}</span>
+        <span class="bar-power ${myTurn ? 'has-pop' : ''} ${myTurn && ui.powerOpen === 'bar' ? 'open' : ''}" ${myTurn ? 'data-power="bar"' : ''}>
+          <span class="power-label">Power${myTurn ? ' <span class="info">ⓘ</span>' : ''}</span><span class="power">${myTurn ? avail : '–'}</span>
+          ${myTurn ? powerBreakdown(v, 'up') : ''}
+        </span>
+        ${myTurn && v.canUndo ? `<button class="undo-btn" data-act="undo">↶ Undo</button>` : ''}
         <button class="primary" data-act="endTurn" ${canAct ? '' : 'disabled'}>End turn</button>
       </div>` : ''}
       ${myPrompt && !v.over ? renderPrompt(myPrompt, v) : ''}
       ${v.over ? renderGameOver(v) : ''}`;
+    // The Boss's start-of-turn Attack: tell the player what happened, once per turn.
+    const ar = v.attackReport;
+    if (ar && v.turn === me && !v.over && !myPrompt && !ui.modal) {
+      const key = `${v.turnNumber}-${v.turn}-${ar.bossId}`;
+      if (!ui.attackSeen.has(key)) { ui.attackSeen.add(key); ui.modal = { type: 'attack', report: ar }; }
+    }
     renderModal(v);
+  }
+
+  // What makes up the Power number (hover, tap or long press it).
+  function powerBreakdown(v, dir) {
+    const groups = [];
+    for (const part of v.powerParts || []) {
+      const g = groups.find((x) => x.label === part.label);
+      if (g) { g.n += part.n; g.count++; } else groups.push({ label: part.label, n: part.n, count: 1 });
+    }
+    const row = (label, n, cls = '') => `<div class="pb-row ${cls}"><span>${esc(label)}</span><b>${n}</b></div>`;
+    let rows = groups.map((g) => row(`${g.label}${g.count > 1 ? ` ×${g.count}` : ''}`, `+${g.n}`)).join('');
+    const tracked = groups.reduce((a, g) => a + g.n, 0);
+    if (v.power - tracked > 0) rows += row('Other', `+${v.power - tracked}`);
+    if (v.raphBonus) rows += row('Raphael: Reckless Assault', `+${v.raphBonus}`);
+    const spent = (v.spentParts || []).map((x) => row(x.label, `−${x.n}`, 'spent')).join('');
+    const body = rows || spent
+      ? `${rows}${spent ? `<div class="pb-sep"></div>${spent}` : ''}<div class="pb-sep"></div>${row('Power left', v.available, 'total')}`
+      : '<div class="small">No Power yet. Play cards to make Power.</div>';
+    return `<div class="power-pop ${dir}"><div class="pb-title">Where your Power came from</div>${body}</div>`;
+  }
+  // which: 'box' (on the board), 'bar' (phone bar at the bottom) or false (closed).
+  function setPowerOpen(which) {
+    ui.powerOpen = which;
+    document.querySelectorAll('[data-power]').forEach((el) => el.classList.toggle('open', el.dataset.power === which));
   }
 
   // Test-game seat switcher: normally follows whoever has to act.
@@ -357,6 +397,7 @@
     let footer = '';
     if (single && pr.min === 0) footer = `<button data-act="skip">Skip</button>`;
     if (!single) footer = `<button class="primary" data-act="confirm" ${n >= pr.min && n <= pr.max ? '' : 'disabled'}>${n === 0 && pr.min === 0 ? 'Skip' : `Confirm${n ? ` (${n})` : ''}`}</button>`;
+    if (v.canUndo && pr.player === v.turn) footer += `<button class="undo-btn" data-act="undo">↶ Undo</button>`;
     const who = v.players[pr.player];
     return `
       <div class="prompt-sheet ${pr.defense ? 'defense' : ''}">
@@ -451,6 +492,24 @@
         <button data-act="toTitle">Leave this game</button>
         <a class="button-link" href="${GAME_NIGHT}">Game Night</a>
         <button data-act="closeModal">Back to the game</button></div>`;
+    }
+    if (m.type === 'attack') {
+      const r = m.report;
+      const boss = CARDS[r.bossId];
+      const avoided = r.dodged || r.avoided;
+      const lines = r.lines.filter((l) => !/^Alopex rolled/.test(l));
+      body = `
+        <div class="attack-pop">
+          ${card(r.bossId, { cls: 'attack-card' })}
+          <div>
+            <h2>${avoided ? `🛡 You avoided ${esc(boss.name)}'s Attack` : `⚔ ${esc(boss.name)} attacked you!`}</h2>
+            <p class="small"><b>Attack:</b> ${esc(r.text)}</p>
+            ${r.dodged ? '<p>Alopex dodged it, so nothing happened.</p>' : ''}
+            ${!r.dodged && lines.length ? `<div class="attack-lines">${lines.map((l) => `<div>• ${esc(l)}</div>`).join('')}</div>` : ''}
+            ${!r.dodged && !lines.length ? '<p>Nothing happened to you this time.</p>' : ''}
+          </div>
+        </div>
+        <div class="stack"><button class="primary big" data-act="closeModal">OK</button></div>`;
     }
     if (m.type === 'lost') {
       body = `<h2>📡 Lost connection</h2><p>${esc(m.message)}</p>
@@ -940,6 +999,7 @@
     if (boss) add(boss, app.querySelector('.boss-card') || boss, false);
     app.querySelectorAll('.lineup .slot').forEach((slot) => add(slot.querySelector('button'), slot.querySelector('.card') || slot, false));
     add(app.querySelector('.you-buttons [data-act="playAll"]'), app.querySelector('.you-buttons [data-act="playAll"]'), true);
+    add(app.querySelector('.phone-bar [data-act="undo"]'), app.querySelector('.phone-bar [data-act="undo"]'), true);
     add(app.querySelector('.phone-bar [data-act="endTurn"]'), app.querySelector('.phone-bar [data-act="endTurn"]'), true);
   }
 
@@ -1161,6 +1221,7 @@
       case 'viewSeat': ui.viewSeat = el.dataset.p === 'auto' ? null : +el.dataset.p; ui.error = ''; return render();
       case 'play': return act({ type: 'play', uid });
       case 'playAll': return act({ type: 'playAll' });
+      case 'undo': return act({ type: 'undo' });
       case 'buyLineup': return act({ type: 'buy', from: 'lineup', uid });
       case 'buyPizza': return act({ type: 'buy', from: 'pizza' });
       case 'buyBoss': return act({ type: 'buy', from: 'boss' });
@@ -1188,6 +1249,26 @@
       default:
     }
   }
+
+  // Power breakdown: a tap opens or closes it, a long press opens it, a tap
+  // anywhere else closes it. (On a computer, hovering shows it too.)
+  let powerHold = null;
+  let powerHoldUntil = 0;
+  document.addEventListener('pointerdown', (e) => {
+    const p = e.pointerType !== 'mouse' && e.target.closest('[data-power]');
+    if (!p) return;
+    clearTimeout(powerHold);
+    powerHold = setTimeout(() => { setPowerOpen(p.dataset.power); powerHoldUntil = Date.now() + 1000; }, 400);
+  });
+  const stopPowerHold = () => clearTimeout(powerHold);
+  document.addEventListener('pointerup', stopPowerHold);
+  document.addEventListener('pointercancel', stopPowerHold);
+  document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-power]')) e.preventDefault(); });
+  document.addEventListener('click', (e) => {
+    const p = e.target.closest('[data-power]');
+    if (p) { if (Date.now() > powerHoldUntil) setPowerOpen(ui.powerOpen === p.dataset.power ? false : p.dataset.power); return; }
+    if (ui.powerOpen) setPowerOpen(false);
+  });
 
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-act]');

@@ -156,3 +156,11 @@ Not tested yet: the **📺 Open screen** button itself in a normal browser (the 
 - Game Night card added in `game-night/games.js`: 🐢 TMNT Deck-Building, 3–6 players.
 - Still to do: the family test (a real game with separate phones, and the Remote seat over Google Meet).
 
+## After the first family test (2026-12-02)
+Changes asked for after playing:
+- **Boss attack pop-up:** at the start of your turn, a Boss with a real Attack (Hun, Baxter Stockman, Leatherhead, The Rat King, Bebop & Rocksteady) shows a pop-up saying what the Attack is and what happened to you, or that you avoided it. Bosses whose "Attack" is only a rule about defeating them or a cost (Old Hob, Shredder, Krang, Super Shredder, Evil Metalhead, Karai) don't.
+- **Power breakdown:** hover the Power number (computer), or tap or press and hold it (phone), to see a list of where the Power came from, what was spent, and what's left.
+- **Undo** (see 02-rules §6b).
+- Rule fixes: destroyed Henchmen return to the Henchmen pile; Hun counts only other players; Shredder's First Appearance can't put a Boss in the Line-Up; Super Shredder hint and Play all keeps 2+ cost cards.
+- **Hard-to-tap buttons on phones:** the answer buttons now sit higher above the bottom edge (on iPhones a tap near the bottom can open Safari's toolbar instead) and are bigger, and buttons react to the first tap.
+- The "Powered by Netlify" badge in the bottom corner is added by Netlify on free sites, not by the game.

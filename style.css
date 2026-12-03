@@ -172,6 +172,37 @@ input.wide { width: 100%; font: inherit; padding: 10px 12px; border-radius: 10px
 .power-box { text-align: center; min-width: 110px; }
 .power-label { color: var(--muted); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 1px; }
 .power { font-size: 3.4rem; font-weight: bold; color: var(--gold); line-height: 1; text-shadow: 0 2px 0 #5a4300; }
+/* Power breakdown (hover, tap or long press the Power number) */
+[data-power] { position: relative; cursor: pointer; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.power-label .info { font-size: 0.8em; opacity: 0.7; text-transform: none; }
+.power-pop {
+  display: none; position: absolute; left: 50%; transform: translateX(-50%); z-index: 45;
+  width: 270px; max-width: 86vw; text-align: left; cursor: default;
+  background: #0d1f14; border: 2px solid var(--gold); border-radius: 12px; padding: 10px 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7); font-size: 0.92rem; color: var(--text, #eee);
+}
+.power-pop.down { top: 100%; margin-top: 6px; }
+.power-pop.up { bottom: 100%; margin-bottom: 10px; left: 0; transform: none; }
+[data-power].open .power-pop { display: block; }
+@media (hover: hover) and (pointer: fine) { [data-power]:hover .power-pop { display: block; } }
+.pb-title { font-weight: bold; color: var(--gold); margin-bottom: 6px; }
+.pb-row { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
+.pb-row b { color: var(--gold); white-space: nowrap; }
+.pb-row.spent b { color: var(--danger); }
+.pb-row.total { font-weight: bold; font-size: 1.05rem; }
+.pb-sep { border-top: 1px solid var(--line); margin: 5px 0; }
+.bar-power { display: flex; align-items: center; gap: 10px; }
+.hint { color: var(--gold); margin-top: 4px; }
+
+/* Boss attack pop-up */
+.attack-pop { display: flex; gap: 14px; align-items: flex-start; }
+.attack-card { width: 120px; flex: none; }
+.attack-pop h2 { margin-top: 0; }
+.attack-lines { background: #0e2116; border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; }
+
+/* Buttons respond to the first tap on phones (no double-tap zoom wait). */
+button, .card[data-act] { touch-action: manipulation; }
+
 .you-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
 .you-buttons .primary { font-size: 1.1rem; padding: 10px 22px; }
 
@@ -254,6 +285,14 @@ input.wide { width: 100%; font: inherit; padding: 10px 12px; border-radius: 10px
   .phone-bar button { margin-left: auto; padding: 10px 22px; }
   .prompt-text { font-size: 1.05rem; }
   .source-card { width: 54px; }
+  /* Keep answer buttons clear of the bottom edge: on iPhones a tap there can
+     open the browser's toolbar instead of pressing the button. */
+  .prompt-inner { padding-bottom: calc(34px + env(safe-area-inset-bottom)); }
+  .prompt-buttons button { min-height: 48px; min-width: 76px; font-size: 1.05rem; }
+  .phone-bar { padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
+  .phone-bar .undo-btn { margin-left: auto; padding: 10px 12px; }
+  .phone-bar .undo-btn + button { margin-left: 0; }
+  .attack-card { width: 84px; }
 }
 
 /* ---------- Remote seat screen (shared in Google Meet) ---------- */

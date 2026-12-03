@@ -44,7 +44,7 @@
       if (waiting) {
         me.duration.splice(me.duration.indexOf(waiting), 1);
         me.played.push(waiting);
-        x.power(5); // the waiting partner: its 3 + 2
+        x.power(5, `${x.name(waiting)} (paired)`); // the waiting partner: its 3 + 2
         x.power(5); // this card: +5 because its partner was played this turn
         x.log(`${x.name(waiting)} joins in: +10 Power.`);
         return;
@@ -52,7 +52,7 @@
       const i = x.t.pairTaken.indexOf(partnerId);
       if (i >= 0) {
         x.t.pairTaken.splice(i, 1);
-        x.power(2); // partner goes from +3 to +5
+        x.power(2, 'Partner bonus'); // partner goes from +3 to +5
         x.power(5);
         return;
       }
@@ -229,8 +229,9 @@
       let paid = false;
       while (x.available() >= 3 && x.s.mainDeck.length > 0) {
         if (!(yield* x.yesNo(`Lord Dregg: pay 3 Power to gain the top card of the main deck? (You have ${x.available()}.)`))) break;
-        x.s.spent += 3;
+        x.spend(3, 'Lord Dregg');
         paid = true;
+        x.seen();
         const u = x.s.mainDeck[0];
         x.log(`${x.me.name} gained ${x.name(u)} from the main deck.`);
         yield* x.gain(u);
@@ -307,6 +308,7 @@
       if (picked.length) yield* x.draw(picked.length);
     },
     'channel-6': function* (x) {
+      if (x.s.mainDeck.length) x.seen();
       for (let i = 0; i < 2 && x.s.mainDeck.length; i++) x.s.lineUp.push(x.s.mainDeck.shift());
       x.log('Channel 6 adds 2 cards to the Line-Up.');
     },
@@ -324,7 +326,8 @@
       const u = yield* x.pickOne('Old Hob: put a Mutanimal from your discard pile into your hand? (optional)', x.me.discard.filter((d) => isA(x, d, 'Mutanimal')), true);
       if (u) x.toHand(u);
     },
-    'hun': function* (x) { x.power(x.s.players.filter((pl) => pl.hand.some((u) => x.id(u) === 'henchmen')).length); },
+    // +1 for each OTHER player with a Henchmen in hand (not the player playing Hun).
+    'hun': function* (x) { x.power(x.s.players.filter((pl, i) => i !== x.p && pl.hand.some((u) => x.id(u) === 'henchmen')).length, 'Hun: Henchmen in other hands'); },
     'karai': function* (x) { yield* x.draw(2); x.power(henchPlayed(x)); x.t.perHenchman++; },
     'evil-metalhead': function* (x) {
       yield* destroyHenchmen(x, 2, 0, 'Evil Metalhead: destroy up to 2 Henchmen from your hand or discard pile.');
@@ -406,7 +409,7 @@
       if (m) x.me.hand.push(m);
       let rest = cards.filter((u) => u !== m);
       const h = yield* x.pickOne("Inventor's Gambit: destroy a Henchmen from among them? (optional)", rest.filter((u) => x.id(u) === 'henchmen'), true);
-      if (h) { x.s.destroyed.push(h); x.log('Henchmen was destroyed.'); if (x.me.character === 'casey' && !x.s.abilitiesOff[x.p]) x.t.extraDraws++; }
+      if (h) { x.s.henchmen.push(h); x.log('A Henchmen was destroyed and went back to the Henchmen pile.'); if (x.me.character === 'casey' && !x.s.abilitiesOff[x.p]) x.t.extraDraws++; }
       rest = rest.filter((u) => u !== h);
       x.putOnTop(rest);
     },
@@ -467,7 +470,12 @@
   const BOSS = {
     'old-hob': {},
     'hun': {
-      attack: function* (x) { if (hench(x, ['discard']).length <= 2) x.gainHenchman(); },
+      attackText: 'If you have 2 or fewer Henchmen in your discard pile, you gain another Henchmen.',
+      attack: function* (x) {
+        const n = hench(x, ['discard']).length;
+        if (n <= 2) x.gainHenchman();
+        else x.log(`${x.me.name} has ${n} Henchmen in their discard pile, so they gain nothing.`);
+      },
       first: function* (x) {
         for (let i = 0; i < 2 && x.me.hand.length; i++) {
           const u = x.me.hand[Math.floor(seededRandom(x) * x.me.hand.length)];
@@ -492,11 +500,13 @@
       },
     },
     'baxter-stockman': {
+      attackText: 'Discard a Machine from your hand, or gain a Henchmen.',
       attack: function* (x) {
         const ms = x.me.hand.filter((u) => isA(x, u, 'Machine'));
         if (ms.length && (yield* x.option('Baxter Stockman attacks: discard a Machine or gain a Henchmen?', [{ value: 'discard', label: 'Discard a Machine' }, { value: 'gain', label: 'Gain a Henchmen' }])) === 'discard') {
           const u = yield* x.pickOne('Choose a Machine to discard.', ms);
           x.discard(u);
+          x.log(`${x.me.name} discarded ${x.name(u)}.`);
         } else x.gainHenchman();
       },
       first: function* (x) {
@@ -506,24 +516,28 @@
       },
     },
     'leatherhead': {
+      attackText: 'Discard the lowest-cost Ally in your hand.',
       attack: function* (x) {
         const u = yield* lowest(x, x.me.hand.filter((h) => isA(x, h, 'Ally')), 'lowest-cost Ally');
         if (u) { x.discard(u); x.log(`${x.me.name} discarded ${x.name(u)}.`); }
+        else x.log(`${x.me.name} has no Ally in hand, so nothing is discarded.`);
       },
       first: function* (x) {
         for (const u of x.me.hand.filter((h) => x.cost(h) === 1 || x.cost(h) === 2)) { x.discard(u); x.log(`${x.me.name} discarded ${x.name(u)}.`); }
       },
     },
     'rat-king': {
+      attackText: 'Gain a Henchmen on top of your deck.',
       attack: function* (x) { x.gainHenchman(x.p, 'top'); },
       first: function* (x) { x.s.abilitiesOff[x.p] = true; x.log(`${x.me.name}'s Character ability is off until The Rat King is defeated.`); },
     },
     'bebop-rocksteady': {
+      attackText: 'Reveal a Foe from your hand, or discard a card.',
       attack: function* (x) {
         const f = x.me.hand.find((u) => isA(x, u, 'Foe'));
-        if (f) { x.log(`${x.me.name} reveals ${x.name(f)}.`); return; }
+        if (f) { x.log(`${x.me.name} reveals ${x.name(f)}, so nothing is discarded.`); return; }
         const u = yield* x.pickOne('Bebop & Rocksteady attack: discard a card.', [...x.me.hand]);
-        if (u) x.discard(u);
+        if (u) { x.discard(u); x.log(`${x.me.name} discarded ${x.name(u)}.`); }
       },
       first: function* (x) {
         const br = x.me.hand.find((u) => /Bebop|Rocksteady/.test(x.name(u)));
@@ -534,7 +548,8 @@
     },
     'shredder': {
       first: function* (x) {
-        const u = yield* x.pickOne('Shredder: add a Foe from your hand to the Line-Up.', x.me.hand.filter((h) => isA(x, h, 'Foe')));
+        // Boss cards are Foes too, but they can't be put in the Line-Up.
+        const u = yield* x.pickOne('Shredder: add a Foe from your hand to the Line-Up.', x.me.hand.filter((h) => isA(x, h, 'Foe') && !x.cardOf(h).boss));
         if (u) { x.me.hand.splice(x.me.hand.indexOf(u), 1); x.s.lineUp.push(u); x.log(`${x.me.name} added ${x.name(u)} to the Line-Up.`); }
       },
     },

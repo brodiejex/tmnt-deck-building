@@ -51,8 +51,10 @@ Every card has: name, type(s), cost, VP, and its text. A card with two types cou
 - **Defeating** a Boss = buying it at its (modified) cost, if its conditions are met:
   - Shredder: Foes in Line-Up must not outnumber Allies in Line-Up.
   - Krang: a Machine must be in play (yours, this turn) or in the Line-Up.
-  - Super Shredder: you must destroy a card costing 2+ from your hand as part of buying him. Defeating him **ends the game immediately** (he still counts in your score).
+  - Super Shredder: you must destroy a card costing 2+ from your hand as part of buying him (once you have the Power, tap Defeat and choose which card). While his Attack is on, **Play all basic cards** leaves cards costing 2+ in your hand so you keep one. Defeating him **ends the game immediately** (he still counts in your score).
 - A defeated Boss goes to your discard pile and becomes a normal card you can play later: only its top text (Power etc.) is used, and its First Appearance and Attack text does nothing once it's owned. **[A9]**
+- Hun (owned): +1 Power for each **other** player with a Henchmen in hand; the player playing Hun doesn't count themselves. *(Family test.)*
+- Shredder's First Appearance: only non-Boss Foes can be added to the Line-Up (a Boss you own stays in your hand). *(Family test.)*
 - Shredder's "Henchmen are worth +1 Power while Shredder is in play" means: on a turn you've played Shredder, each Henchman you play gives +1 Power, including ones played before him that turn. **[A10]**
 - Monkey Brains: play the top card of the Boss stack's top text for its effect, without First Appearance or Attack; it stays on the stack.
 - Rat King's First Appearance: all Character abilities (including Jennika's Signature rule and Alopex's dodge roll) are off until he's defeated.
@@ -63,6 +65,11 @@ Every card has: name, type(s), cost, VP, and its text. A card with two types cou
 - Defense types: "discard this card" (Smoke Bombs, Nobody's Suit, Vernon, Man Ray, Mondo Gecko, Pigeon Pete, Team-Up defenses) or "reveal and keep" (Splinter). Bonus effects ("if you do, draw a card") happen right away.
 - Super Shredder's First Appearance can be avoided only by Splinter.
 - Avoiding an attack doesn't cancel the rest of the card that caused it.
+
+## 6b. Undo *(family test)*
+- The player on turn can take back a play or a buy with **↶ Undo**, as many steps back as they like, as long as nothing new was shown since: drawing, revealing or looking at a card, shuffling, a die roll, a new card coming into the Line-Up, or another player being asked something (for example a Defense question) all lock in everything before them.
+- A card that's waiting for your own choice can also be undone, which puts it back in your hand.
+- Ending the turn locks everything.
 
 ## 7. Locations and tokens
 - A Location you play stays in front of you for the rest of the game (unless something like Krang moves it).
@@ -93,7 +100,7 @@ Every card has: name, type(s), cost, VP, and its text. A card with two types cou
 - **Ties** in "highest-cost" or "lowest-cost" (Karai, Leatherhead, Super Shredder) are chosen by the player.
 
 ## 10. Destroy, gain, shuffle
-- **Destroy**: to the destroyed pile, out of the game.
+- **Destroy**: to the destroyed pile, out of the game. **Except Henchmen:** a destroyed Henchmen goes back to the Henchmen pile, so it can be gained again. *(Family test, 2026-12-02.)*
 - **Gain**: take it for free; to discard unless the card says otherwise. If the card isn't there, nothing happens.
 - **Shuffle**: only when you need to draw, reveal or look at a card and your deck is empty. Then shuffle your discard pile to form your deck.
 - "Look at / reveal top cards" when the deck has too few: shuffle the discard as needed; if there still aren't enough, use what there is.
