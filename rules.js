@@ -422,6 +422,8 @@
       toTop(u, q = p) { removeCard(s, u); s.players[q].deck.unshift(u); },
       toBottom(u, q = p) { removeCard(s, u); s.players[q].deck.push(u); },
       discard(u, q) { moveToDiscard(s, u, q); },
+      // For a card already taken out of its zone (e.g. off the top of a deck).
+      toDiscardPile(u, q = p) { toDiscard(s, q, u); },
       destroy(u) { destroyCard(s, u); },
       gainHenchman(q = p, where = 'discard') { return gainHenchman(s, q, where); },
       *gain(u, dest, o) { yield* gainCard(s, p, u, dest, o); },
@@ -446,7 +448,8 @@
       forPlayer(q) { return makeCtx(s, q, uid, opts); },
       // Attack on every other player; each may defend. fn(q, ctxForQ) runs for each undefended player.
       *attackOthers(fn) {
-        const defended = yield* askDefense(s, x.others(), `${x.card ? x.card.name : 'An attack'} attacks`, { sourceId: x.card ? x.card.id : null });
+        const pv = x.card && FX().PREVIEW.card[x.card.id];
+        const defended = yield* askDefense(s, x.others(), `${x.card ? x.card.name : 'An attack'} attacks`, { sourceId: x.card ? x.card.id : null, preview: pv });
         for (const q of x.others()) if (!defended.has(q)) yield* fn(q, makeCtx(s, q, uid, opts));
       },
       // Play a card that isn't from your hand (Usagi, Kitsune, the reveal Team-Ups).
@@ -480,11 +483,15 @@
     for (const q of targets) {
       const cards = defenseCards(s, q, o.onlySplinter);
       if (cards.length === 0) continue;
+      // What the attack would do to this player if they don't defend.
+      let note = null;
+      try { note = o.preview ? o.preview(makeCtx(s, q, null, {})) : null; } catch (e) { note = null; }
       prompts.push({
         player: q,
         text: `${attackName}: use a Defense card to avoid it?`,
         options: [{ value: 'none', label: "Don't defend" }, ...cards.map((u) => ({ value: u, label: cardOf(s, u).name, cardId: s.cards[u] }))],
         min: 1, max: 1, source: attackName, sourceId: o.sourceId || null, defense: true,
+        note: note ? note.text : null, hits: note ? note.hits : null,
       });
     }
     const defended = new Set();
@@ -723,23 +730,20 @@
     }
   }
 
-  // Jennika: how many of the types Ally, Mutanimal, Team-Up, Machine, Foe can be
-  // covered by different cards (cost 1+) played this turn.
+  // Jennika: how many of the types Ally, Mutanimal, Team-Up, Machine, Foe the
+  // cards (cost 1+) played this turn have between them. A two-type card counts
+  // as both of its types (Ally - Machine = Ally and Machine), except
+  // Ally - Mutanimal, which counts only as a Mutanimal.
   function combatFlowCount(s) {
     const TYPES = ['Ally', 'Mutanimal', 'Team-Up', 'Machine', 'Foe'];
-    const cards = s.turnInfo.played.filter((e) => e.cost >= 1).map((e) => e.types.filter((ty) => TYPES.includes(ty)));
-    const matchOf = {};
-    function tryCard(i, seen) {
-      for (const ty of cards[i]) {
-        if (seen.has(ty)) continue;
-        seen.add(ty);
-        if (matchOf[ty] === undefined || tryCard(matchOf[ty], seen)) { matchOf[ty] = i; return true; }
-      }
-      return false;
+    const seen = new Set();
+    for (const e of s.turnInfo.played) {
+      if (e.cost < 1) continue;
+      let types = e.types.filter((ty) => TYPES.includes(ty));
+      if (types.includes('Mutanimal')) types = types.filter((ty) => ty !== 'Ally');
+      types.forEach((ty) => seen.add(ty));
     }
-    let n = 0;
-    for (let i = 0; i < cards.length; i++) if (tryCard(i, new Set())) n++;
-    return n;
+    return seen.size;
   }
 
   // ---------- Start and end of turn ----------
@@ -780,7 +784,7 @@
       const logFrom = s.log.length;
       let avoided = t.dodged;
       if (!avoided) {
-        const d = yield* askDefense(s, [p], `${cardOf(s, s.activeBoss).name} attacks at the start of your turn`, { sourceId: bossId });
+        const d = yield* askDefense(s, [p], `${cardOf(s, s.activeBoss).name} attacks at the start of your turn`, { sourceId: bossId, preview: FX().PREVIEW.attack[bossId] });
         avoided = d.has(p);
       }
       t.attackOn = !avoided;
@@ -805,6 +809,8 @@
     const pl = s.players[p];
     const t = s.turnInfo;
     const x = makeCtx(s, p, null, {});
+    // A First Appearance report stays up for one round, until this player's next turn ends.
+    if (s.faReport && s.faReport.by === p) s.faReport = null;
 
     let toTokens = 0;
     for (const [loc, n] of Object.entries(tokens)) {
@@ -846,12 +852,21 @@
       const fa = FX().BOSS[b.id] && FX().BOSS[b.id].first;
       if (fa) {
         const all = s.players.map((_, i) => (p + i) % s.players.length);
-        const defended = yield* askDefense(s, all, `${b.name} appears and attacks`, { onlySplinter: b.id === 'super-shredder', sourceId: b.id });
+        const defFrom = s.log.length;
+        const defended = yield* askDefense(s, all, `${b.name} appears and attacks`, { onlySplinter: b.id === 'super-shredder', sourceId: b.id, preview: FX().PREVIEW.first[b.id] });
+        const defLines = s.log.slice(defFrom);
+        // What happened to each player, for the pop-up everyone sees.
+        const players = {};
         for (const q of all) {
-          if (defended.has(q)) continue;
+          const name = s.players[q].name;
+          if (defended.has(q)) { players[q] = { avoided: true, lines: defLines.filter((l) => l.startsWith(name + ' ')) }; continue; }
+          const from = s.log.length;
           yield* fa(makeCtx(s, q, s.activeBoss, {}));
+          players[q] = { avoided: false, lines: s.log.slice(from) };
           if (s.over) return;
         }
+        s.faCount = (s.faCount || 0) + 1;
+        s.faReport = { id: s.faCount, by: p, bossId: b.id, text: FX().BOSS[b.id].firstText || '', players };
       }
     }
 
@@ -1022,6 +1037,7 @@
       bossesLeft: s.bossStack.length,
       attackOn: s.turnInfo.attackOn,
       attackReport: p === s.turn ? s.turnInfo.attackReport : null,
+      faReport: s.faReport || null,
       powerParts: s.turnInfo.powerParts,
       spentParts: s.turnInfo.spentParts,
       raphBonus: raphBonus(s),

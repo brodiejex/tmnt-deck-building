@@ -22,6 +22,7 @@ Typos on the card images: "Super Shedder", "Fugitiod" and "Team Insiration" were
 - **April O'Neil** — Investigative Insight: At the end of your turn, before drawing, look at the top 2 cards of your deck. You may choose to discard one. The first time a card tells you to draw one or more cards during each of your turns, draw an additional card.
 - **Casey Jones** — Vigilante Smash: If you play 2 or more Henchmen during your turn and play a card w/cost 2+, you may destroy one and gain +1 Power. For each Henchmen you destroy during your turn, draw an extra card at the end of your turn.
 - **Jennika** — Combat Flow: If you play 3 or more cards with different types (Ally, Mutanimals, Team-up, Machine, Foe) costing 1 or more during your turn, +3 Power. When discarding Jennika's Signature Card, put it at the bottom of your deck before drawing a new hand.
+  - *Counting types (decided 2026-12-04):* a two-type card counts as both its types (Ally - Machine = Ally and Machine; Team-Up - Machine = Team-Up and Machine), except **Ally - Mutanimal, which counts only as a Mutanimal**. So a plain Ally plus an Ally - Mutanimal is 2 types.
 - **Alopex** — Shadow Strike (with Dodge): Roll a six-sided die at the start of your turn. On 4, 5 or 6, Alopex dodges the Boss attack this turn. If you successfully dodge, you may destroy a Henchmen from your hand or discard pile and/or gain +1 Power.
 
 ## Starters
@@ -31,10 +32,10 @@ Typos on the card images: "Super Shedder", "Fugitiod" and "Team Insiration" were
   - **Tactical Leadership** (Leo) — next turn: draw 2 cards.
   - **Inventor's Gambit** (Donnie) — next turn: look through top 3 of deck; may put one Machine into hand and destroy one Henchman among them; rest back on top.
   - **Party Flurry** (Mikey) — next turn: put a Team-Up or Ally from discard into hand.
-  - **Reckless Charge** (Raph) — next turn: +2 Power; +3 instead if you bought or gained a Foe during your last turn.
+  - **Reckless Charge** (Raph) — next turn: +2 Power if you bought or gained a Foe during your last turn (otherwise nothing). *(Card updated 2026-12-04.)*
   - **Investigative Report** (April) — next turn: may gain any 1 Ally from the Line-Up costing 3 or less.
   - **Alleyway Ambush** (Casey) — next turn: may destroy up to 1 Henchman from hand or discard.
-  - **Agile Strike** (Jennika) — next turn: may destroy 1 Henchman from hand or discard for each unused Power from your previous turn.
+  - **Agile Strike** (Jennika) — next turn: may destroy 1 card (any card) from hand or discard for each unused Power from your previous turn, minimum 1. *(Card updated 2026-12-04.)*
   - **Silent Predator** (Alopex) — next turn: +1 Power. If you dodged the Boss attack, may discard any Foes in the Line-Up and replace them with new cards.
 
 ## Pizza Party (separate supply)

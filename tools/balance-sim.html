@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>TMNT — Character balance simulator</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0c1a11; color: #eef5ee; padding: 20px; }
+    table { border-collapse: collapse; margin: 10px 0 24px; }
+    td, th { padding: 4px 10px; border-bottom: 1px solid #2f5a3d; text-align: right; }
+    td:first-child, th:first-child { text-align: left; }
+  </style>
+</head>
+<body>
+  <h1>Character balance simulator</h1>
+  <p>Bots play many games with random Characters and seats. Open with <code>?games=2000</code> to change how many.</p>
+  <div id="out">Running…</div>
+
+  <script src="../cards.js"></script>
+  <script src="../rules.js"></script>
+  <script src="../effects.js"></script>
+  <script>
+  // A reasonable bot: plays every card, answers questions sensibly, uses its
+  // Character's strengths, defeats the Boss when it can, otherwise buys the best
+  // card it can afford.
+  (function () {
+    'use strict';
+    const { CARDS, CHARS } = TMNT;
+    const CHAR_IDS = Object.keys(CHARS);
+    const id = (s, u) => s.cards[u];
+    const card = (s, u) => CARDS[s.cards[u]];
+
+    // How much a bot wants to keep a card (higher = better).
+    function worth(s, u) {
+      const c = card(s, u);
+      if (c.id === 'henchmen') return -5;
+      if (c.id === 'ninja-strike') return -1;
+      return c.cost + (c.boss ? 3 : 0);
+    }
+    // Card types each Character's ability likes.
+    // ?plain=1: no Character tactics at all (same bot for everyone).
+    const PLAIN = new URLSearchParams(location.search).get('plain') === '1';
+    const LIKES = PLAIN ? {} : { leonardo: 'Ally', donatello: 'Machine', michelangelo: 'Team-Up', raphael: 'Foe' };
+
+    function answer(s, pr) {
+      const p = pr.player;
+      const text = pr.text;
+      const opts = pr.options;
+      const vals = (list) => list.map((o) => o.value);
+      const byVal = (v) => opts.find((o) => o.value === v);
+      const has = (v) => !!byVal(v);
+
+      if (pr.defense) {
+        const cards = opts.filter((o) => o.value !== 'none');
+        const sp = cards.find((o) => o.cardId === 'splinter');
+        return [(sp || cards[0] || opts[0]).value];
+      }
+      if (has('yes') && has('no')) {
+        let yes = true;
+        if (/^Lord Dregg/.test(text)) yes = TMNT.available(s) >= 3 && !s.turnInfo.flags.botDregg && (s.turnInfo.flags.botDregg = true);
+        if (/to pair with its partner later/.test(text)) yes = false;
+        if (/^Turtle Com: discard (.*) from the top/.test(text)) {
+          const top = s.players[p].deck[0];
+          yes = top && worth(s, top) <= 0;
+        }
+        if (/^Bebop & Rocksteady: destroy 2/.test(text)) yes = s.players[p].hand.filter((u) => worth(s, u) <= 0).length >= 2;
+        return [yes ? 'yes' : 'no'];
+      }
+      if (has('discard') && has('top')) return ['top'];
+      if (has('discard') && has('shuffle')) return ['shuffle'];
+      if (has('discard') && has('destroy')) return ['destroy'];
+      if (has('odd') && has('even')) return [Math.random() < 0.5 ? 'odd' : 'even'];
+      if (has('destroy') && (has('pizza') || has('draw'))) return ['destroy'];
+      if (has('draw') && has('take')) return ['take'];
+      if (has('discard') && has('gain')) return ['discard'];
+      if (has('cancel')) {
+        const cards = opts.filter((o) => o.value !== 'cancel').sort((a, b) => worth(s, a.value) - worth(s, b.value));
+        return [cards.length && worth(s, cards[0].value) <= 2 ? cards[0].value : 'cancel'];
+      }
+      const cardOpts = opts.filter((o) => o.cardId && s.cards[o.value]);
+      if (cardOpts.length === opts.length && cardOpts.length) {
+        const bad = /destroy|discard|bottom of your deck|Line-Up\.$|replace any Foes/i.test(text) && !/into your hand|to play|top of your deck/i.test(text);
+        if (/replace any Foes/.test(text)) return [];
+        const sorted = cardOpts.slice().sort((a, b) => worth(s, a.value) - worth(s, b.value));
+        if (bad) {
+          // Lose the weakest cards; for optional ones, only junk (Henchmen, Ninja Strike!).
+          const junk = sorted.filter((o) => worth(s, o.value) <= 0);
+          let n = Math.max(pr.min, Math.min(pr.max, junk.length));
+          if (/Fugitoid/.test(text)) n = pr.min;
+          return vals(sorted.slice(0, n));
+        }
+        // Take the best ones.
+        sorted.reverse();
+        return vals(sorted.slice(0, Math.max(pr.min, Math.min(pr.max, 1))));
+      }
+      return vals(opts.slice(0, Math.max(pr.min, 1)));
+    }
+
+    function settle(s) {
+      for (let g = 0; s.pending && g < 500; g++) {
+        const pr = s.pending.prompts.find((x) => !(x.id in s.pending.answers));
+        let v;
+        try { v = answer(s, pr); TMNT.choose(s, pr.player, v); }
+        catch (e) { TMNT.choose(s, pr.player, pr.options.slice(0, pr.min).map((o) => o.value)); }
+      }
+    }
+
+    function playOrder(s, p) {
+      const pl = s.players[p];
+      // Henchmen last (Tatsu, Shredder bonuses); cards with effects first.
+      let hand = pl.hand.slice().sort((a, b) => {
+        const ca = card(s, a), cb = card(s, b);
+        const ha = ca.id === 'henchmen' ? 1 : 0, hb = cb.id === 'henchmen' ? 1 : 0;
+        if (ha !== hb) return ha - hb;
+        return (cb.effect ? 1 : 0) - (ca.effect ? 1 : 0);
+      });
+      // Raphael: skip Allies if he'd otherwise get his +1.
+      if (!PLAIN && pl.character === 'raphael' && !s.abilitiesOff[p]) {
+        hand = hand.filter((u) => !(card(s, u).types.includes('Ally') && card(s, u).power <= 1));
+      }
+      // Super Shredder: keep the cheapest card costing 2+.
+      if (TMNT.attackActive(s, 'super-shredder')) {
+        const keep = pl.hand.filter((u) => card(s, u).cost >= 2).sort((a, b) => card(s, a).cost - card(s, b).cost)[0];
+        hand = hand.filter((u) => u !== keep);
+      }
+      return hand;
+    }
+
+    function botTurn(s) {
+      const p = s.turn;
+      settle(s);
+      for (let i = 0; i < 80 && !s.over; i++) {
+        const next = playOrder(s, p).find((u) => s.players[p].hand.includes(u));
+        if (!next) break;
+        try { TMNT.playCard(s, p, next); } catch (e) { break; }
+        settle(s);
+      }
+      const like = LIKES[s.players[p].character];
+      for (let g = 0; g < 40 && !s.over; g++) {
+        if (s.activeBoss && !TMNT.bossBlock(s) && TMNT.powerForBoss(s) >= TMNT.bossCost(s)) { TMNT.buyCard(s, p, 'boss'); settle(s); continue; }
+        const av = TMNT.available(s);
+        // Jennika (smart): buy the card types she owns fewest of, for Combat Flow.
+        const TYPES = ['Ally', 'Mutanimal', 'Team-Up', 'Machine', 'Foe'];
+        let fewest = null;
+        if (!PLAIN && s.players[p].character === 'jennika') {
+          const owned = TMNT.ownedCards(s.players[p]).map((u) => card(s, u));
+          const count = (t) => owned.filter((c) => c.types.includes(t)).length;
+          fewest = TYPES.slice().sort((a, b) => count(a) - count(b)).slice(0, 2);
+        }
+        const score = (u) => card(s, u).cost + card(s, u).vp + (like && card(s, u).types.includes(like) ? 2 : 0) + (fewest && card(s, u).types.some((t) => fewest.includes(t)) ? 3 : 0);
+        const opts = s.lineUp.filter((u) => card(s, u).cost <= av && card(s, u).cost > 0).sort((a, b) => score(b) - score(a));
+        if (opts.length) { TMNT.buyCard(s, p, 'lineup', opts[0]); settle(s); continue; }
+        if (s.pizza.length && av >= 3) { TMNT.buyCard(s, p, 'pizza'); settle(s); continue; }
+        break;
+      }
+      if (!s.over) { TMNT.endTurn(s, p); settle(s); }
+    }
+
+    function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+    const stats = {};
+    for (const c of CHAR_IDS) stats[c] = { games: 0, wins: 0, share: 0, expected: 0, vp: 0, rankSum: 0, bosses: 0, byN: {} };
+    const seat = { first: 0, games: 0, expected: 0 };
+    const pair = {}; // pair[a][b] = { games, aBeatB }
+    const lengths = [];
+    let done = 0, failed = 0;
+    const total = +(new URLSearchParams(location.search).get('games') || 2000);
+    const bossCount = +(new URLSearchParams(location.search).get('bosses') || 11);
+
+    function oneGame(i) {
+      const n = 3 + (i % 4);
+      const chars = shuffle(CHAR_IDS.slice()).slice(0, n);
+      const s = TMNT.createGame({ players: chars.map((c, k) => ({ name: 'B' + k, character: c })), bossCount, seed: (Math.random() * 2 ** 31) | 0 });
+      const first = s.turn;
+      let turns = 0;
+      while (!s.over && turns < 3000) { botTurn(s); turns++; }
+      if (!s.over) { failed++; return; }
+      lengths.push(turns);
+      const sc = s.over.scores.slice().sort((a, b) => b.vp - a.vp);
+      const w = s.over.winners;
+      chars.forEach((c, k) => {
+        const st = stats[c];
+        st.games++;
+        st.byN[n] = st.byN[n] || { games: 0, wins: 0 };
+        st.byN[n].games++;
+        if (w.includes(k)) { st.wins++; st.share += 1 / w.length; st.byN[n].wins += 1 / w.length; }
+        st.expected += 1 / n;
+        const mine = s.over.scores[k];
+        st.vp += mine.vp;
+        st.bosses += mine.bosses;
+        st.rankSum += 1 + sc.filter((x) => x.vp > mine.vp).length;
+        chars.forEach((d, j) => {
+          if (j === k) return;
+          pair[c] = pair[c] || {}; pair[c][d] = pair[c][d] || { games: 0, beat: 0 };
+          pair[c][d].games++;
+          if (mine.vp > s.over.scores[j].vp) pair[c][d].beat++;
+          else if (mine.vp === s.over.scores[j].vp) pair[c][d].beat += 0.5;
+        });
+      });
+      seat.games++; seat.expected += 1 / n;
+      if (w.includes(first)) seat.first += 1 / w.length;
+      seat.aprilFirst = (seat.aprilFirst || 0) + (chars.includes('april') ? 1 : 0);
+    }
+
+    function report() {
+      const rows = CHAR_IDS.map((c) => ({ c, ...stats[c] })).sort((a, b) => b.share / b.expected - a.share / a.expected);
+      const pct = (x) => (100 * x).toFixed(1) + '%';
+      let html = `<p><b>${PLAIN ? 'Plain bot (no Character tactics)' : 'Smart bot (uses Character tactics)'}</b> · ${done} games (${failed} didn't finish), ${bossCount} Bosses, 3–6 players. Games took ${Math.min(...lengths)}–${Math.max(...lengths)} turns, average ${Math.round(lengths.reduce((a, b) => a + b, 0) / lengths.length)}.</p>`;
+      html += '<table><tr><th>Character</th><th>Games</th><th>Win rate</th><th>Fair share</th><th>Wins vs fair</th><th>Avg VP</th><th>Avg place</th><th>Avg Bosses</th><th>3p</th><th>4p</th><th>5p</th><th>6p</th></tr>';
+      for (const r of rows) {
+        const nCol = (n) => r.byN[n] ? pct(r.byN[n].wins / r.byN[n].games) : '';
+        html += `<tr><td>${CHARS[r.c].name}</td><td>${r.games}</td><td>${pct(r.share / r.games)}</td><td>${pct(r.expected / r.games)}</td><td>${(r.share / r.expected).toFixed(2)}×</td><td>${(r.vp / r.games).toFixed(1)}</td><td>${(r.rankSum / r.games).toFixed(2)}</td><td>${(r.bosses / r.games).toFixed(2)}</td><td>${nCol(3)}</td><td>${nCol(4)}</td><td>${nCol(5)}</td><td>${nCol(6)}</td></tr>`;
+      }
+      html += '</table>';
+      html += `<p>First player won ${pct(seat.first / seat.games)} (fair share ${pct(seat.expected / seat.games)}). April always goes first when she's in the game.</p>`;
+      html += '<h2>Head to head (how often the row Character scored more than the column Character in the same game)</h2><table><tr><th></th>' + CHAR_IDS.map((c) => `<th>${CHARS[c].name.split(' ')[0]}</th>`).join('') + '</tr>';
+      for (const a of CHAR_IDS) html += `<tr><td>${CHARS[a].name}</td>` + CHAR_IDS.map((b) => a === b ? '<td>–</td>' : `<td>${pair[a] && pair[a][b] ? pct(pair[a][b].beat / pair[a][b].games) : ''}</td>`).join('') + '</tr>';
+      html += '</table>';
+      document.getElementById('out').innerHTML = (done < total ? `<p>Running… ${done}/${total}</p>` : '') + html;
+      window.simResult = { done, total, failed, stats, seat, pair, lengths };
+    }
+
+    function chunk() {
+      const end = Math.min(total, done + 25);
+      for (; done < end; done++) {
+        try { oneGame(done); } catch (e) { failed++; console.error(e); }
+      }
+      report();
+      if (done < total) setTimeout(chunk, 0);
+    }
+    chunk();
+  })();
+  </script>
+</body>
+</html>

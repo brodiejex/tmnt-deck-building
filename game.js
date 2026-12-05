@@ -38,6 +38,8 @@
     numbered: [],         // remote tab: what each number does, in order
     typed: '',            // remote tab: digits typed so far
     attackSeen: new Set(), // Boss attack pop-ups already shown (one per turn)
+    coverCards: true,     // one device: hide each player's cards until they tap
+    revealedSeat: null,   // one device: whose cards are showing now
     powerOpen: false,     // which Power breakdown is open ('box' | 'bar'), or false
   };
   // Remote screens on this computer talk to the host's tab through this.
@@ -115,13 +117,12 @@
           ${resumeHtml()}
           <button class="primary big" data-act="toHost">Host a room</button>
           <button class="primary big" data-act="toJoin">Join a room</button>
-          <button data-act="toSetup">Test game <span class="small">(every seat on this screen)</span></button>
+          <button class="primary big" data-act="toSetup">Play on one device <span class="small">(pass it around)</span></button>
         </div>
         <p class="small links">
-          <a href="${GAME_NIGHT}">← Game Night</a> ·
-          <a href="debug.html">Test table</a> ·
-          <a href="tests/tests.html">Rules checks</a>
+          <a href="${GAME_NIGHT}">← Game Night</a>
         </p>
+        <!-- Builder tools, not linked for players: debug.html (test table), tests/tests.html (rules checks). -->
       </section>`;
   }
 
@@ -155,7 +156,8 @@
       </div>`;
     app.innerHTML = `
       <section class="setup">
-        <h1 class="logo small-logo">Test game</h1>
+        <h1 class="logo small-logo">Play on one device</h1>
+        <p class="small">Everyone plays on this phone, tablet or computer, passing it to whoever's turn it is.</p>
         <label>Players
           <select id="count">${[3, 4, 5, 6].map((n) => `<option ${n === count ? 'selected' : ''}>${n}</option>`).join('')}</select>
         </label>
@@ -163,6 +165,7 @@
         <label>Game length
           <select id="bosses">${TMNT.BOSS_COUNTS.map((n) => `<option value="${n}" ${n === (saved.bosses || 11) ? 'selected' : ''}>${n} Bosses${n === 11 ? ' (full game)' : ''}</option>`).join('')}</select>
         </label>
+        <label class="check"><input type="checkbox" id="cover" ${saved.cover === false ? '' : 'checked'}> Hide each player's cards until they tap <span class="small">(turn off to see every seat, for testing)</span></label>
         ${ui.error ? `<p class="error">${esc(ui.error)}</p>` : ''}
         <div class="stack">
           <button class="primary big" data-act="start">Start</button>
@@ -185,7 +188,10 @@
       picks.push(document.querySelector(`[data-char="${i}"]`).value);
     }
     const bosses = +document.getElementById('bosses').value;
-    localStorage.setItem('tmnt.setup', JSON.stringify({ count: n, names, chars: picks, bosses }));
+    const cover = document.getElementById('cover').checked;
+    localStorage.setItem('tmnt.setup', JSON.stringify({ count: n, names, chars: picks, bosses, cover }));
+    ui.coverCards = cover;
+    ui.revealedSeat = null;
     // Random Characters are dealt from the ones nobody picked.
     const chosen = picks.slice(0, n);
     const free = Object.keys(CHARS).filter((c) => !chosen.includes(c)).sort(() => Math.random() - 0.5);
@@ -205,6 +211,8 @@
 
   // ---------- The board ----------
   function renderGame() {
+    // One device: show a "pass it to …" screen before anyone's cards appear.
+    if (ui.mode === 'local' && ui.coverCards && !ui.state.over && seat() !== ui.revealedSeat) return renderCover();
     const v = currentView();
     const me = v.you;
     const you = v.players[me];
@@ -246,12 +254,12 @@
 
     // Players strip
     const strip = v.players.map((pl, i) => `
-      <button class="pchip ${i === v.turn ? 'turn' : ''} ${i === me ? 'me' : ''}" data-me="${ui.mode === 'local' ? '(shown)' : ui.mode === 'remote' ? '(this screen)' : '(you)'}" style="--pc:${charColor(pl.character)}" data-act="showPlayer" data-p="${i}">
+      <div class="pchip ${i === v.turn ? 'turn' : ''} ${i === me ? 'me' : ''}" role="button" tabindex="0" data-me="${ui.mode === 'local' ? '(shown)' : ui.mode === 'remote' ? '(this screen)' : '(you)'}" style="--pc:${charColor(pl.character)}" data-act="showPlayer" data-p="${i}">
         <span class="pname">${i === v.turn ? '▶ ' : ''}${esc(pl.name)}</span>
         <span class="pchar">${esc(CHARS[pl.character].name)}${v.abilitiesOff[i] ? ' <span class="off-tag">ability off</span>' : ''}</span>
-        <span class="pstats">🂠 ${pl.deckCount} · ✋ ${pl.handCount} · 🗑 ${pl.discard.length} · 🍕 ${pl.vp} VP</span>
+        <span class="pstats">🂠 ${pl.deckCount} · ✋ ${pl.handCount} · <span class="discard-btn" role="button" tabindex="0" data-act="showDiscard" data-p="${i}" title="See the discard pile">🗑 ${pl.discard.length}</span> · 🍕 ${pl.vp} VP</span>
         ${pl.inPlay.length + pl.duration.length ? `<span class="pinplay">${[...pl.inPlay, ...pl.duration].map((c) => `<span class="mini">${esc(CARDS[c.id].name)}${pl.tokens[c.uid] ? ` · ${pl.tokens[c.uid]}` : ''}</span>`).join('')}</span>` : ''}
-      </button>`).join('');
+      </div>`).join('');
 
     // What the player on turn has played (shown to everyone else).
     const others = v.turn !== me && turnPl.played.length
@@ -317,7 +325,8 @@
                   <button class="primary" data-act="endTurn" ${canAct ? '' : 'disabled'}>End turn</button>
                 </div>
               </div>
-              <h2>Your hand <span class="small">${canAct ? 'tap a card to play it' : ''}</span></h2>
+              <h2 class="hand-head">Your hand <span class="small">${canAct ? 'tap a card to play it' : ''}</span>
+                <button class="icon-btn pile-btn" data-act="showDiscard" data-p="${me}">🗑 Your discard pile (${you.discard.length})</button></h2>
               <div class="cards hand">${handHtml}</div>
               ${v.turn === me && you.played.length ? `<h2>Played this turn</h2><div class="cards small-cards">${you.played.map((c) => card(c.id)).join('')}</div>` : ''}
               ${extras ? `<h2>In play</h2><div class="cards small-cards">${extras}</div>` : ''}
@@ -339,6 +348,12 @@
       </div>` : ''}
       ${myPrompt && !v.over ? renderPrompt(myPrompt, v) : ''}
       ${v.over ? renderGameOver(v) : ''}`;
+    // A new Boss's First Appearance Attack: tell everyone what happened, once.
+    const fr = v.faReport;
+    if (fr && !v.over && !myPrompt && !ui.modal) {
+      const key = `fa-${fr.id}`;
+      if (!ui.attackSeen.has(key)) { ui.attackSeen.add(key); ui.modal = { type: 'first', report: fr }; }
+    }
     // The Boss's start-of-turn Attack: tell the player what happened, once per turn.
     const ar = v.attackReport;
     if (ar && v.turn === me && !v.over && !myPrompt && !ui.modal) {
@@ -372,10 +387,29 @@
     document.querySelectorAll('[data-power]').forEach((el) => el.classList.toggle('open', el.dataset.power === which));
   }
 
-  // Test-game seat switcher: normally follows whoever has to act.
+  function renderCover() {
+    const s = ui.state;
+    const st = seat();
+    const pl = s.players[st];
+    const asked = s.pending && s.turn !== st;
+    ui.modal = null;
+    modalEl.classList.add('hidden');
+    app.innerHTML = `
+      <section class="setup cover" style="--pc:${charColor(pl.character)}">
+        <img class="cover-char" src="img/thumbs/${esc(pl.character)}.jpg" alt="">
+        <p class="small">${asked ? `${esc(s.players[s.turn].name)}'s turn: a question for` : 'Pass to'}</p>
+        <h1 class="cover-name">${esc(pl.name)}</h1>
+        <p class="small">${esc(CHARS[pl.character].name)} · Round ${s.turnNumber}</p>
+        <div class="stack"><button class="primary big" data-act="reveal">I'm ${esc(pl.name)}: show my cards</button></div>
+        <p class="small">Everyone else, look away!</p>
+      </section>`;
+  }
+
+  // One-device seat switcher: normally follows whoever has to act.
   function renderSeatBar(v) {
+    if (ui.coverCards) return `<div class="seatbar"><span class="small">One device · <b>${esc(v.players[v.you].name)}</b>'s cards are showing</span></div>`;
     return `<div class="seatbar">
-      <span class="small">Test game · showing</span>
+      <span class="small">One device · showing</span>
       <button class="seatbtn ${ui.viewSeat === null ? 'on' : ''}" data-act="viewSeat" data-p="auto">Whoever's up</button>
       ${v.players.map((pl, i) => `<button class="seatbtn ${ui.viewSeat === i ? 'on' : ''}" style="--pc:${charColor(pl.character)}" data-act="viewSeat" data-p="${i}">${esc(pl.name)}</button>`).join('')}
     </div>`;
@@ -410,6 +444,9 @@
               <div class="small">${howMany}${pr.defense && ui.defDeadline ? ` · <b class="countdown" data-deadline="${ui.defDeadline}">${Math.max(0, Math.ceil((ui.defDeadline - Date.now()) / 1000))}s</b> left` : ''}</div>
             </div>
           </div>
+          ${pr.note ? `<div class="def-note ${pr.hits === true ? 'hits' : pr.hits === false ? 'safe' : 'maybe'}">
+            <b>${pr.hits === true ? '⚠ This attack will affect you.' : pr.hits === false ? '✓ This attack would do nothing to you right now.' : '❔ This attack might affect you.'}</b>
+            <span>${esc(pr.note)}</span></div>` : ''}
           ${optCards ? `<div class="cards prompt-cards">${optCards}</div>` : ''}
           <div class="prompt-buttons">${optButtons}${footer}</div>
         </div>
@@ -479,6 +516,13 @@
         ${sec('Discard pile', pl.discard.slice().reverse())}
         ${pl.discard.length + pl.inPlay.length + pl.played.length + pl.duration.length ? '' : '<p class="small">Nothing to show yet.</p>'}
         <div class="stack"><button data-act="closeModal">Close</button></div>`;
+    } else if (m.type === 'discard') {
+      const pl = v.players[m.p];
+      const mine = m.p === v.you;
+      body = `<h2>${mine ? 'Your' : `<span style="color:${charColor(pl.character)}">${esc(pl.name)}</span>'s`} discard pile (${pl.discard.length})</h2>
+        <p class="small">Newest first. ${pl.deckCount} card${pl.deckCount === 1 ? '' : 's'} left in the deck.</p>
+        <div class="cards small-cards wrap">${pl.discard.slice().reverse().map((c) => card(c.id)).join('') || '<p class="small">Empty.</p>'}</div>
+        <div class="stack"><button data-act="closeModal">Close</button></div>`;
     } else if (m.type === 'destroyed') {
       body = `<h2>Destroyed cards</h2>
         <div class="cards small-cards">${v.destroyed.slice().reverse().map((c) => card(c.id)).join('') || '<p class="small">None yet.</p>'}</div>
@@ -509,6 +553,32 @@
             ${!r.dodged && !lines.length ? '<p>Nothing happened to you this time.</p>' : ''}
           </div>
         </div>
+        <div class="stack"><button class="primary big" data-act="closeModal">OK</button></div>`;
+    }
+    if (m.type === 'first') {
+      const r = m.report;
+      const boss = CARDS[r.bossId];
+      const order = Object.keys(r.players).map(Number);
+      // Your own part first (online); on one device everyone's, in turn order.
+      if (ui.mode !== 'local') order.sort((a, b) => (b === v.you) - (a === v.you));
+      const part = (q) => {
+        const x = r.players[q];
+        const pl = v.players[q];
+        const me = ui.mode !== 'local' && q === v.you;
+        const lines = x.lines.length ? x.lines.map((l) => `<div>• ${esc(l)}</div>`).join('') : '<div>• Nothing happened.</div>';
+        return `<div class="fa-part ${me ? 'mine' : ''}" style="--pc:${charColor(pl.character)}">
+          <b>${me ? 'You' : esc(pl.name)}</b>${x.avoided ? ' <span class="small">🛡 avoided it</span>' : ''}
+          <div class="attack-lines">${lines}</div></div>`;
+      };
+      body = `
+        <div class="attack-pop">
+          ${card(r.bossId, { cls: 'attack-card' })}
+          <div>
+            <h2>💥 ${esc(boss.name)} appears!</h2>
+            <p class="small"><b>First Appearance Attack:</b> ${esc(r.text)}</p>
+          </div>
+        </div>
+        <div class="fa-parts">${order.map(part).join('')}</div>
         <div class="stack"><button class="primary big" data-act="closeModal">OK</button></div>`;
     }
     if (m.type === 'lost') {
@@ -1217,7 +1287,9 @@
       case 'showLog': ui.modal = { type: 'log' }; return render();
       case 'showDestroyed': ui.modal = { type: 'destroyed' }; return render();
       case 'showPlayer': ui.modal = { type: 'player', p: +el.dataset.p }; return render();
+      case 'showDiscard': ui.modal = { type: 'discard', p: +el.dataset.p }; return render();
       case 'closeModal': ui.modal = null; return render();
+      case 'reveal': ui.revealedSeat = seat(); window.scrollTo(0, 0); return render();
       case 'viewSeat': ui.viewSeat = el.dataset.p === 'auto' ? null : +el.dataset.p; ui.error = ''; return render();
       case 'play': return act({ type: 'play', uid });
       case 'playAll': return act({ type: 'playAll' });
@@ -1277,7 +1349,7 @@
     handle(el);
   });
   document.addEventListener('keydown', (e) => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.card[data-act]')) { e.preventDefault(); e.target.click(); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.card[data-act], [role="button"][data-act]')) { e.preventDefault(); e.target.click(); }
     if (e.key === 'Escape' && ui.modal) { ui.modal = null; render(); }
     if (ui.mode === 'remote' && !e.target.matches('input, select, textarea')) remoteKey(e);
   });

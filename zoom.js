@@ -12,7 +12,6 @@
 
   const pop = document.getElementById('zoom-pop');
   const full = document.getElementById('zoom-full');
-  const canHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 
   // ---------- Hover (computer) ----------
   let hoverTimer = null;
@@ -44,8 +43,11 @@
     pop.classList.add('hidden');
   }
 
-  if (canHover) {
-    document.addEventListener('mouseover', (e) => {
+  // Works on any computer with a mouse or touchpad, even one that also has a
+  // touch screen (those used to be skipped). Finger touches are ignored here.
+  {
+    document.addEventListener('pointerover', (e) => {
+      if (e.pointerType !== 'mouse') return;
       const el = e.target.closest('[data-zoom]');
       if (el === hoverEl) return;
       hidePop();
@@ -65,13 +67,21 @@
   let swallowClickUntil = 0;
 
   function showFull(id) {
+    // A long press can leave something selected; then the next long press shows
+    // the phone's Copy menu instead of the zoom. Clear it every time.
+    clearSelection();
     const img = full.querySelector('img');
     img.src = fullSrc(id);
     full.classList.remove('hidden');
     zoomed = true;
     if (navigator.vibrate) navigator.vibrate(15);
   }
+  function clearSelection() {
+    const sel = window.getSelection && window.getSelection();
+    if (sel && sel.rangeCount) sel.removeAllRanges();
+  }
   function hideFull() {
+    clearSelection();
     full.classList.add('hidden');
     if (zoomed) swallowClickUntil = Date.now() + 500;
     zoomed = false;
@@ -86,6 +96,7 @@
     if (e.pointerType === 'mouse') return;
     const el = e.target.closest('[data-zoom]');
     if (!el) return;
+    clearSelection();
     start = { x: e.clientX, y: e.clientY, id: e.pointerId };
     holdTimer = setTimeout(() => { holdTimer = null; showFull(el.dataset.zoom); }, HOLD_MS);
   });
@@ -102,7 +113,9 @@
   // While zoomed, the page must not scroll.
   document.addEventListener('touchmove', (e) => { if (zoomed) e.preventDefault(); }, { passive: false });
   // No phone image menu on a long press.
-  document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-zoom]')) e.preventDefault(); });
+  document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-zoom]') || zoomed) e.preventDefault(); });
+  // Never start selecting text or images from a card (that's what brings up Copy).
+  document.addEventListener('selectstart', (e) => { if (e.target.closest && e.target.closest('[data-zoom], #zoom-full')) e.preventDefault(); });
   // A press that became a zoom must not also play or buy the card.
   document.addEventListener('click', (e) => {
     if (Date.now() < swallowClickUntil) { e.preventDefault(); e.stopPropagation(); }

@@ -164,3 +164,11 @@ Changes asked for after playing:
 - Rule fixes: destroyed Henchmen return to the Henchmen pile; Hun counts only other players; Shredder's First Appearance can't put a Boss in the Line-Up; Super Shredder hint and Play all keeps 2+ cost cards.
 - **Hard-to-tap buttons on phones:** the answer buttons now sit higher above the bottom edge (on iPhones a tap near the bottom can open Safari's toolbar instead) and are bigger, and buttons react to the first tap.
 - The "Powered by Netlify" badge in the bottom corner is added by Netlify on free sites, not by the game.
+
+## Changes on 2026-12-04
+- **New Signature cards:** Raph's Reckless Charge now gives +2 Power only if he bought or gained a Foe last turn (nothing otherwise). Jennika's Agile Strike may destroy any cards (not just Henchmen), 1 per unused Power, minimum 1. New pictures made from the updated card images.
+- **Jennika's Combat Flow:** a two-type card counts as both types, except Ally - Mutanimal, which counts only as a Mutanimal.
+- **Signature fix:** Jennika's Signature now goes to the bottom of her deck even when Chrome Dome, Kitsune, Mutagen Man or Dogpound/Fishface discard it.
+- **First Appearance pop-up:** when a new Boss appears, everyone gets a pop-up with its First Appearance Attack and what happened to each player (or who avoided it). It comes before the start-of-turn Attack pop-up.
+- **Play on one device** (was "Test game"): pass one phone, tablet or computer around. By default each player's cards stay hidden behind a "Pass to …" screen until that player taps; it also appears when another player has to answer a question (like a Defense). Turning that off shows every seat, for testing.
+- **Card zoom:** the long press on phones no longer brings up the Copy menu the second time; hovering on a computer now also works on laptops with a touch screen.

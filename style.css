@@ -155,12 +155,26 @@ input.wide { width: 100%; font: inherit; padding: 10px 12px; border-radius: 10px
 
 /* Players strip */
 .strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
-.pchip { text-align: left; display: flex; flex-direction: column; gap: 2px; min-width: 170px; border-left: 5px solid var(--pc); background: var(--panel); }
+.pchip { cursor: pointer; border-radius: 10px; padding: 8px 12px; color: var(--text); border: 1px solid var(--line); text-align: left; display: flex; flex-direction: column; gap: 2px; min-width: 170px; border-left: 5px solid var(--pc); background: var(--panel); }
 .pchip.turn { box-shadow: 0 0 0 2px var(--pc), 0 0 16px color-mix(in srgb, var(--pc) 50%, transparent); }
 .pchip.me .pname::after { content: ' ' attr(data-me); color: var(--muted); font-weight: normal; font-size: 0.8em; }
 .pname { font-weight: bold; }
 .pchar { color: var(--pc); font-size: 0.85rem; filter: brightness(1.4); }
 .pstats { font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
+.discard-btn { cursor: pointer; text-decoration: underline dotted; padding: 2px 4px; margin: -2px -4px; border-radius: 6px; }
+.discard-btn:hover { background: rgba(255, 255, 255, 0.12); color: var(--text); }
+.hand-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pile-btn { margin-left: auto; font-size: 0.85rem; }
+.modal-box .small-cards.wrap { flex-wrap: wrap; overflow: visible; }
+
+/* Defense question: what the attack would do to you */
+.def-note { margin-top: 8px; padding: 8px 10px; border-radius: 10px; display: flex; flex-direction: column; gap: 2px; font-size: 0.95rem; }
+.def-note.hits { background: rgba(255, 138, 128, 0.15); border: 1px solid var(--danger); }
+.def-note.hits b { color: var(--danger); }
+.def-note.safe { background: rgba(107, 209, 107, 0.12); border: 1px solid var(--green); }
+.def-note.safe b { color: var(--green); }
+.def-note.maybe { background: rgba(255, 216, 74, 0.1); border: 1px solid var(--gold); }
+.def-note.maybe b { color: var(--gold); }
 .pinplay { display: flex; flex-wrap: wrap; gap: 3px; }
 .mini { font-size: 0.72rem; background: #0e2116; border-radius: 8px; padding: 1px 6px; }
 .off-tag { color: var(--danger); font-size: 0.75rem; }
@@ -194,11 +208,28 @@ input.wide { width: 100%; font: inherit; padding: 10px 12px; border-radius: 10px
 .bar-power { display: flex; align-items: center; gap: 10px; }
 .hint { color: var(--gold); margin-top: 4px; }
 
-/* Boss attack pop-up */
+/* Boss attack pop-ups */
+.fa-parts { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.fa-part { border-left: 4px solid var(--pc); padding-left: 8px; }
+.fa-part.mine { background: rgba(255, 216, 74, 0.08); border-radius: 0 8px 8px 0; padding: 6px 8px; }
+.fa-part .attack-lines { margin-top: 3px; }
+
+/* One device: pass-the-phone screen */
+.cover { text-align: center; }
+.cover-char { width: 150px; border-radius: 10px; box-shadow: 0 0 0 4px var(--pc), 0 10px 30px rgba(0, 0, 0, 0.6); }
+.cover-name { font-size: 2.6rem; color: var(--pc); filter: brightness(1.3); margin: 4px 0; }
+label.check { display: flex; gap: 8px; align-items: center; }
 .attack-pop { display: flex; gap: 14px; align-items: flex-start; }
 .attack-card { width: 120px; flex: none; }
 .attack-pop h2 { margin-top: 0; }
 .attack-lines { background: #0e2116; border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; }
+
+/* On phones a long press anywhere on the board must not select text or bring
+   up the Copy menu (it blocked the second card zoom). Typing boxes still work. */
+@media (hover: none) {
+  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  input, textarea, select { -webkit-user-select: text; user-select: text; }
+}
 
 /* Buttons respond to the first tap on phones (no double-tap zoom wait). */
 button, .card[data-act] { touch-action: manipulation; }

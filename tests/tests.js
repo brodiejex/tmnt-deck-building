@@ -1578,16 +1578,16 @@
     pick(s, 'pizza-party');
     eq(zone(s, 0, 'hand'), ['pizza-party']);
   });
-  test("Raphael's Signature: +2, or +3 if you gained a Foe last turn", () => {
+  test("Raphael's Signature: +2 only if you gained a Foe last turn, otherwise nothing", () => {
     let s = table();
     put(s, P(s, 0).hand, []);
     startWithSig(s, 'sig-raph');
-    eq(s.power, 2);
+    eq(s.power, 0);
     s = table();
     put(s, P(s, 0).hand, []);
     P(s, 0).lastTurnGainedFoe = true;
     startWithSig(s, 'sig-raph');
-    eq(s.power, 3);
+    eq(s.power, 2);
   });
   test("April's Signature: may gain an Ally costing 3 or less from the Line-Up", () => {
     const s = table();
@@ -1606,17 +1606,28 @@
     pick(s, 'henchmen');
     eq(P(s, 0).hand.length, 0);
   });
-  test("Jennika's Signature: destroy 1 Henchmen per unused Power; it goes to the bottom of her deck", () => {
+  test("Jennika's Signature: destroy any card, 1 per unused Power; it goes to the bottom of her deck", () => {
     const s = table({ chars: ['jennika', 'april', 'casey'], abilities: true });
     put(s, P(s, 0).hand, []);
     put(s, P(s, 0).deck, ['koya']);
-    put(s, P(s, 0).discard, ['henchmen', 'henchmen', 'henchmen']);
+    put(s, P(s, 0).discard, ['henchmen', 'ninja-strike', 'henchmen']);
     P(s, 0).unusedPower = 2;
     startWithSig(s, 'sig-jennika');
-    const pr = pick(s, ['henchmen', 'henchmen']);
+    const pr = pick(s, ['henchmen', 'ninja-strike']);
     eq(pr.max, 2);
     eq(zone(s, 0, 'discard'), ['henchmen']);
     eq(zone(s, 0, 'deck'), ['koya', 'sig-jennika'], 'Bottom of deck, not discard');
+  });
+  test("Jennika's Signature: with no unused Power she may still destroy 1 card", () => {
+    const s = table({ chars: ['jennika', 'april', 'casey'], abilities: true });
+    put(s, P(s, 0).hand, ['ninja-strike']);
+    put(s, P(s, 0).discard, ['henchmen']);
+    P(s, 0).unusedPower = 0;
+    startWithSig(s, 'sig-jennika');
+    const pr = pick(s, ['ninja-strike']);
+    eq(pr.max, 1);
+    eq(pr.min, 0, 'optional');
+    eq(zone(s, 0, 'hand'), []);
   });
   test("Alopex's Signature: +1 Power at the start of your turn", () => {
     const s = table();
@@ -1714,7 +1725,29 @@
     TMNT.endTurn(s, 0); settle(s);
     eq(P(s, 0).hand.length, 7, '2 Henchmen destroyed → 2 extra cards');
   });
-  test('Jennika: 3 cards of different types costing 1+ → +3 (a two-type card counts once)', () => {
+  test('Jennika: an Ally - Machine card counts as 2 types; with a Foe that makes 3 → +3', () => {
+    const s = table({ chars: ['jennika', 'april', 'casey'], abilities: true });
+    put(s, P(s, 0).hand, ['metalhead', 'koya']);
+    put(s, P(s, 0).discard, []);
+    put(s, P(s, 1).hand, []); put(s, P(s, 2).hand, []);
+    play(s, 'metalhead');
+    play(s, 'koya');
+    settle(s);
+    eq(s.power, 0 + 3 + 3, 'Metalhead 0, Koya 3, Combat Flow 3');
+  });
+  test('Jennika: Ally - Mutanimal counts only as a Mutanimal, so a plain Ally still adds a type', () => {
+    const s = table({ chars: ['jennika', 'april', 'casey'], abilities: true });
+    put(s, P(s, 0).hand, ['herman', 'harold-lilja', 'battle-shell']);
+    put(s, P(s, 0).discard, ['henchmen']);
+    play(s, 'herman');
+    settle(s);
+    play(s, 'harold-lilja');
+    eq(TMNT.combatFlowCount(s), 2, 'Mutanimal + Ally');
+    play(s, 'battle-shell');
+    eq(TMNT.combatFlowCount(s), 3, '+ Machine');
+    eq(s.turnInfo.flags.jenBonus, true);
+  });
+  test('Jennika: 3 cards of different types costing 1+ → +3', () => {
     const s = table({ chars: ['jennika', 'april', 'casey'], abilities: true });
     put(s, P(s, 0).hand, ['metalhead', 'battle-shell', 'koya']);
     put(s, P(s, 0).discard, []);
@@ -1856,6 +1889,74 @@
     startWith(s, 'super-shredder');
     TMNT.playAllBasic(s, 0);
     eq(zone(s, 0, 'hand'), ['turtle-power']);
+  });
+  test("Jennika's Signature goes to the bottom of her deck when another card discards it off the top", () => {
+    // Player 3 (index 2) is Jennika in table().
+    const s = table();
+    put(s, P(s, 0).hand, ['chrome-dome']);
+    put(s, P(s, 1).hand, []); put(s, P(s, 2).hand, []);
+    put(s, P(s, 1).deck, ['ninja-strike']);
+    put(s, P(s, 2).deck, ['sig-jennika', 'koya', 'tatsu']);
+    put(s, P(s, 2).discard, []);
+    play(s, 'chrome-dome');
+    eq(zone(s, 2, 'deck'), ['koya', 'tatsu', 'sig-jennika']);
+    eq(zone(s, 2, 'discard'), []);
+  });
+  test("Jennika's Signature: Mutagen Man and Dogpound/Fishface also send it to the bottom", () => {
+    const s = table({ chars: ['jennika', 'april', 'casey'], abilities: true });
+    put(s, P(s, 0).hand, ['mutagen-man']);
+    put(s, P(s, 0).deck, ['koya', 'sig-jennika', 'tatsu', 'slash']);
+    put(s, P(s, 0).discard, []);
+    play(s, 'mutagen-man');
+    pick(s, 'koya');
+    pick(s, 'sig-jennika');
+    eq(zone(s, 0, 'discard'), []);
+    eq(zone(s, 0, 'deck').slice(-2), ['tatsu', 'sig-jennika']);
+    const s2 = table({ chars: ['jennika', 'april', 'casey'], abilities: true });
+    put(s2, P(s2, 0).hand, ['dogpound-fishface']);
+    put(s2, P(s2, 0).deck, ['sig-jennika', 'koya']);
+    put(s2, P(s2, 0).discard, []);
+    play(s2, 'dogpound-fishface');
+    pick(s2, 'odd'); // the Signature costs 0 (even), so it's discarded
+    eq(zone(s2, 0, 'deck'), ['koya', 'sig-jennika']);
+  });
+  test('First Appearance pop-up: says what happened to each player, and who avoided it', () => {
+    const s = table();
+    put(s, P(s, 1).hand, ['splinter', 'ninja-strike']);
+    put(s, P(s, 2).hand, ['koya', 'tatsu']);
+    appear(s, 'leatherhead');
+    pick(s, 'splinter', 1);
+    settle(s);
+    const r = TMNT.viewFor(s, 2).faReport;
+    eq(r.bossId, 'leatherhead');
+    eq(r.players[1].avoided, true);
+    eq(r.players[2].lines, ["P3 discarded Tatsu."]);
+    eq(r.players[0].lines, ['P1 had no cards costing 1 or 2.']);
+    eq(TMNT.viewFor(s, 0).faReport.id, r.id, 'everyone gets the same report');
+  });
+  test('Defense question says whether the attack would affect you', () => {
+    let s = table();
+    put(s, P(s, 0).hand, ['smoke-bombs']);
+    put(s, P(s, 0).discard, []);
+    startWith(s, 'hun');
+    let pr = s.pending.prompts[0];
+    eq(pr.hits, true);
+    eq(/0 Henchmen in your discard pile/.test(pr.note), true, pr.note);
+    s = table();
+    put(s, P(s, 0).hand, ['smoke-bombs']);
+    put(s, P(s, 0).discard, ['henchmen', 'henchmen', 'henchmen']);
+    startWith(s, 'hun');
+    pr = s.pending.prompts[0];
+    eq(pr.hits, false);
+    // First Appearance: each player gets their own answer.
+    s = table();
+    put(s, P(s, 1).hand, ['splinter', 'tatsu']);
+    put(s, P(s, 2).hand, ['smoke-bombs', 'koya']);
+    appear(s, 'leatherhead');
+    const p1 = s.pending.prompts.find((x) => x.player === 1);
+    const p2 = s.pending.prompts.find((x) => x.player === 2);
+    eq(p1.hits, true); eq(/Tatsu/.test(p1.note), true, p1.note);
+    eq(p2.hits, true); eq(/Ninja Smoke Bombs/.test(p2.note) && !/Koya/.test(p2.note), true, p2.note);
   });
   test("The Rat King's First Appearance turns Leonardo's ability off", () => {
     const s = table({ chars: ['leonardo', 'april', 'casey'], abilities: true });
